@@ -19,6 +19,7 @@ from ..db.models import (
     SyncState,
     Transaction,
     Violation,
+    ViolationTransaction,
 )
 from .errors import NotFound
 
@@ -99,3 +100,27 @@ def audit_log(db: Session, limit: int = 500) -> list[tuple[AdminAuditLog, str | 
         .order_by(AdminAuditLog.id.desc())
         .limit(limit)
     ).all())
+
+
+@dataclass
+class ViolationRow:
+    violation: Violation
+    participant: Participant
+    evidence: list[Transaction]
+    debt: int
+
+
+def violations(db: Session) -> list[ViolationRow]:
+    rows = db.execute(
+        select(Violation, Participant).join(Participant, Participant.id == Violation.participant_id)
+        .order_by(Violation.id.desc())
+    ).all()
+    evidence: dict[int, list[Transaction]] = {}
+    for vid, tx in db.execute(
+        select(ViolationTransaction.violation_id, Transaction)
+        .join(Transaction, Transaction.tx_hash == ViolationTransaction.tx_hash)
+        .order_by(Transaction.seq, Transaction.received_at)
+    ).all():
+        evidence.setdefault(vid, []).append(tx)
+    debts = dict(db.execute(select(Debt.violation_id, func.sum(Debt.amount)).group_by(Debt.violation_id)).all())
+    return [ViolationRow(v, p, evidence.get(v.id, []), int(debts.get(v.id, 0))) for v, p in rows]

@@ -166,3 +166,10 @@ def registration_code(
 @router.get("/audit")
 def audit_page(request: Request, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
     return render(request, "audit.html", session, entries=queries.audit_log(db))
+
+
+# --- Нарушения ---------------------------------------------------------------
+
+@router.get("/violations")
+def violations_page(request: Request, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
+    return render(request, "violations.html", session, rows=queries.violations(db), names=queries.participant_names(db))
