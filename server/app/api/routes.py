@@ -16,7 +16,7 @@ from protocol import PROTOCOL_VERSION, crypto
 from .. import clock
 from ..db.models import Certificate
 from ..db.session import get_db
-from ..services import challenges, node_settings, registration
+from ..services import challenges, node_settings, registration, sync as sync_service
 from ..services.challenges import AuthError
 from ..services.errors import ServiceError
 from . import schemas
@@ -105,3 +105,37 @@ def register(request: Request, signed: SignedRequest = Depends(signed_request), 
         balance=result.account.balance,
         reserved=result.account.reserved,
     )
+
+
+# --- Синхронизация -----------------------------------------------------------
+
+@router.post("/sync")
+def sync(request: Request, signed: SignedRequest = Depends(signed_request), db: Session = Depends(get_db)):
+    data = signed.parse(schemas.SyncIn)
+    public_key = sync_service.load_public_key(db, data.participant_id)
+    challenges.consume(db, signed.challenge_id, public_key, signed.body, signed.signature)
+    result = sync_service.sync(
+        db, request.app.state.settings.node_key,
+        participant_id=data.participant_id,
+        from_index=data.from_index,
+        entries=[sync_service.EntryData(**dict(e)) for e in data.entries],
+        known_clearing_run_id=data.known_clearing_run_id,
+    )
+    receipt = result.receipt
+    status = result.participant.status.value
+    return {
+        "receipt": {
+            "participant_id": str(receipt.participant_id),
+            "accepted_up_to_index": receipt.accepted_up_to_index,
+            "last_entry_hash": base64.b64encode(receipt.last_entry_hash).decode(),
+            "issued_at": receipt.issued_at,
+            "raw": base64.b64encode(receipt.to_bytes()).decode(),
+        },
+        "status": status,
+        "status_message": sync_service.SUSPENDED_MESSAGE if status == "suspended" else None,
+        "certificate": certificate_info(result.certificate).model_dump(mode="json") if result.certificate else None,
+        "stored": result.stored,
+        "duplicates": result.duplicates,
+        "rejected": [{"index": r.index, "code": r.code, "message": r.message} for r in result.rejected],
+        "clearing_report": result.report,
+    }
