@@ -8,16 +8,9 @@ from pathlib import Path
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
+from ..formatting import money
+
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
-
-
-def money(kopecks: int | None) -> str:
-    """12345 → «123,45 ₽» с разделением тысяч."""
-    if kopecks is None:
-        return "—"
-    sign = "−" if kopecks < 0 else ""
-    rub, kop = divmod(abs(kopecks), 100)
-    return f"{sign}{rub:,}".replace(",", " ") + f",{kop:02d} ₽"
 
 
 def dt(value: datetime | None) -> str:
