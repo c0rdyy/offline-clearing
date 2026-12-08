@@ -42,6 +42,12 @@ def test_downgrade_and_upgrade_again(database_url):
         left = conn.execute(text("SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'alembic_version'")).scalar()
     assert left == 0
     run_migrations(database_url)
+    # Как в docker compose: после миграций владелец заново выдает права приложению.
+    from app.cli import grant_app_role
+    from conftest import APP_ROLE
+
+    with engine.begin() as conn:
+        grant_app_role(conn, APP_ROLE)
     engine.dispose()
 
 

@@ -1,0 +1,76 @@
+# Развертывание узла
+
+Узел состоит из трех контейнеров (`docs/07_Архитектура.md`, раздел 1):
+`nginx` (TLS и лимиты), `api` (FastAPI) и `postgres` (PostgreSQL 16).
+Служебный контейнер `migrate` один раз применяет миграции и выдает права.
+
+## Первый запуск
+
+```sh
+cd deploy
+./gen-secrets.sh                 # или ./gen-secrets.sh 192.168.1.10 — адрес Mac для iPhone
+docker compose up --build -d
+docker compose exec api python -m app.cli create-admin admin   # пароль от 10 символов
+docker compose exec api python -m app.seed                     # тестовые данные (по желанию)
+```
+
+Веб-интерфейс администратора: <https://localhost/admin/>. Сертификат TLS
+самоподписанный, браузер попросит подтвердить исключение.
+API клиента: `https://<адрес>/api/v1/node`.
+
+## Секреты (Docker Secrets)
+
+`gen-secrets.sh` создает файлы в `deploy/secrets/` (папка в `.gitignore`):
+
+| Файл | Кто читает | Назначение |
+|---|---|---|
+| `node_key.pem` | api | Ключ узла P-256: подпись сертификатов и квитанций |
+| `jwt_secret` | api | Подпись сессий администратора |
+| `db_password` | api, postgres | Пароль учетной записи приложения `clearing_app` |
+| `db_owner_password` | migrate, postgres | Пароль владельца схемы `clearing_owner` |
+| `tls.crt`, `tls.key` | nginx | Сертификат HTTPS |
+
+Секреты монтируются в `/run/secrets/` и не попадают в образ, код и базу.
+Файлы доступны на чтение пользователям контейнеров, а от других пользователей
+хоста их закрывает папка `secrets` с правами 700.
+
+## Учетные записи базы
+
+- `clearing_owner` — владелец схемы, им работает только `migrate`.
+- `clearing_app` — учетная запись приложения: чтение, добавление и изменение
+  строк, без удаления и изменения схемы; таблицы `ledger_entries` и
+  `admin_audit_log` только для добавления. Права выдает
+  `python -m app.cli grant-app-role clearing_app` после каждой миграции.
+
+## Ограничения частоты (nginx)
+
+| Путь | Лимит |
+|---|---|
+| `/admin/login` | 5 запросов в минуту с адреса (всплеск до 5) |
+| `/api/v1/*` | 60 запросов в минуту с адреса (всплеск до 20) |
+
+Сверх лимита nginx отвечает `429`.
+
+## Шифрование раздела и резервные копии (Ubuntu 24.04)
+
+На сервере том `pgdata` размещается на разделе LUKS: Docker хранит тома в
+`/var/lib/docker/volumes`, поэтому этот каталог монтируется с зашифрованного
+раздела (`cryptsetup luksFormat`, затем запись в `/etc/crypttab` и `/etc/fstab`).
+Ежедневная копия: `docker compose exec postgres pg_dump -U clearing_owner clearing`,
+зашифрованная `gpg --symmetric` перед выгрузкой. На Mac для разработки шифрование
+диска дает FileVault.
+
+## Тесты узла
+
+Тестам нужна пустая база PostgreSQL:
+
+```sh
+docker compose up -d postgres
+docker compose exec postgres createdb -U clearing_owner clearing_test
+docker compose run --rm --no-deps --user root -v "$PWD/..:/srv" -w /srv \
+    -e TEST_DATABASE_URL=postgresql+psycopg://clearing_owner:$(cat secrets/db_owner_password)@postgres/clearing_test \
+    api sh -c "pip install -q pytest && python -m pytest"
+```
+
+Или локально (Python 3.12+, PostgreSQL 16): `pip install -r server/requirements.txt pytest`
+и `TEST_DATABASE_URL=postgresql+psycopg://localhost/clearing_test pytest` из корня репозитория.

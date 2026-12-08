@@ -50,11 +50,35 @@ def node_key():
     return crypto.private_key_from_int(0x5EED_0001)
 
 
+APP_ROLE = "clearing_app_test"
+
+
 @pytest.fixture(scope="session")
-def settings(database_url, node_key):
+def owner_engine(database_url):
+    engine = create_engine(database_url)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def app_database_url(database_url, owner_engine):
+    """Приложение в тестах работает под учетной записью с минимальными правами, как в docker compose."""
+    from sqlalchemy.engine import make_url
+
+    from app.cli import grant_app_role
+
+    with owner_engine.begin() as conn:
+        if not conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": APP_ROLE}).scalar():
+            conn.execute(text(f"CREATE ROLE {APP_ROLE} LOGIN"))
+        grant_app_role(conn, APP_ROLE)
+    return make_url(database_url).set(username=APP_ROLE, password=None).render_as_string(hide_password=False)
+
+
+@pytest.fixture(scope="session")
+def settings(app_database_url, node_key):
     from app.config import Settings
 
-    return Settings(database_url=database_url, node_key=node_key, jwt_secret=b"test-jwt-secret-0123456789abcdef-xyz", cookie_secure=True)
+    return Settings(database_url=app_database_url, node_key=node_key, jwt_secret=b"test-jwt-secret-0123456789abcdef-xyz", cookie_secure=True)
 
 
 @pytest.fixture(scope="session")
@@ -70,12 +94,12 @@ def _clean_db(request):
     if "database_url" not in request.fixturenames:
         yield
         return
-    app = request.getfixturevalue("app")
+    owner_engine = request.getfixturevalue("owner_engine")
     from app.db.models import Base
 
     tables = [t.name for t in Base.metadata.sorted_tables]
     if tables:
-        with app.state.engine.begin() as conn:
+        with owner_engine.begin() as conn:
             conn.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE"))
             _after_truncate(conn)
     yield
