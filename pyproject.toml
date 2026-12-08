@@ -11,11 +11,12 @@ dependencies = ["cryptography>=44"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+# Зависимости узла перечислены в server/requirements.txt
 
 [tool.setuptools]
 packages = ["protocol"]
 
 [tool.pytest.ini_options]
-testpaths = ["protocol/tests"]
-pythonpath = ["."]
+testpaths = ["protocol/tests", "server/tests"]
+pythonpath = [".", "server"]
 addopts = "-q"

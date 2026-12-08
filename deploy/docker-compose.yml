@@ -1,0 +1,47 @@
+# Узел: docker compose up --build (из папки deploy, после ./gen-secrets.sh)
+name: offline-clearing
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: clearing
+      POSTGRES_USER: clearing_app
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clearing_app -d clearing"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: { context: .., dockerfile: server/Dockerfile }
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DB_USER: clearing_app
+    secrets: [db_password]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    build: { context: .., dockerfile: server/Dockerfile }
+    environment:
+      DB_USER: clearing_app
+      COOKIE_SECURE: "0"
+    secrets: [db_password, node_key.pem, jwt_secret]
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+secrets:
+  db_password: { file: ./secrets/db_password }
+  node_key.pem: { file: ./secrets/node_key.pem }
+  jwt_secret: { file: ./secrets/jwt_secret }
+
+volumes:
+  pgdata:
