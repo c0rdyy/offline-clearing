@@ -53,3 +53,18 @@ def render(request: Request, name: str, session=None, status_code: int = 200, **
     response = templates.TemplateResponse(request, name, context, status_code=status_code)
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+class AmountError(ValueError):
+    pass
+
+
+def parse_rubles(text: str) -> int:
+    """«1 234,56» или «1234.56» → 123456 копеек."""
+    cleaned = text.replace(" ", "").replace(" ", "").replace(" ", "").replace(",", ".").replace("₽", "")
+    if not cleaned:
+        raise AmountError("Укажите сумму")
+    whole, _, frac = cleaned.partition(".")
+    if not whole.isdigit() or (frac and (not frac.isdigit() or len(frac) > 2)):
+        raise AmountError("Сумма указывается в рублях, не более двух знаков после запятой")
+    return int(whole) * 100 + int(frac.ljust(2, "0") if frac else 0)

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Участники{% endblock %}
+{% block content %}
+<h1>Участники</h1>
+<table>
+  <tr><th>Имя</th><th>Код</th><th>Статус</th><th class="num">Свободный остаток</th><th class="num">Резерв</th>
+      <th class="num">Исполнено платежей</th><th class="num">Задолженность</th><th>Сертификат до</th></tr>
+  {% for row in rows %}
+  <tr>
+    <td><a href="/admin/participants/{{ row.participant.id }}">{{ row.participant.name }}</a></td>
+    <td class="mono">{{ row.participant.id.hex[:4]|upper }}</td>
+    <td class="status-{{ row.participant.status.value }}">{{ STATUS_LABELS[row.participant.status.value] }}</td>
+    <td class="num">{{ row.account.balance|money }}</td>
+    <td class="num">{{ row.account.reserved|money }}</td>
+    <td class="num">{{ row.account.cleared_paid|money }}</td>
+    <td class="num">{{ row.debt|money if row.debt else "—" }}</td>
+    <td>{{ row.cert_valid_until|dt }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">Участников пока нет</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Новый участник</h2>
+<form method="post" action="/admin/participants" class="card narrow">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Имя (показывается в QR-коде получателя) <input name="name" maxlength="32" value="{{ form_name or '' }}" required></label>
+  <label>Начальное зачисление, ₽ <input name="initial_deposit" inputmode="decimal" value="{{ form_deposit or '0' }}"></label>
+  <button type="submit">Создать и выдать код регистрации</button>
+</form>
+{% endblock %}

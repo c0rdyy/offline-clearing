@@ -1,0 +1,101 @@
+"""Запросы для страниц администратора (только чтение)."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from ..db.models import (
+    Account,
+    AdminAuditLog,
+    Admin,
+    Certificate,
+    Debt,
+    LedgerEntry,
+    Participant,
+    SyncState,
+    Transaction,
+    Violation,
+)
+from .errors import NotFound
+
+
+@dataclass
+class ParticipantRow:
+    participant: Participant
+    account: Account
+    cert_valid_until: object
+    debt: int
+
+
+def participants(db: Session) -> list[ParticipantRow]:
+    last_cert = (
+        select(Certificate.participant_id, func.max(Certificate.valid_until).label("valid_until"))
+        .group_by(Certificate.participant_id)
+        .subquery()
+    )
+    debts = select(Debt.participant_id, func.sum(Debt.amount).label("debt")).group_by(Debt.participant_id).subquery()
+    rows = db.execute(
+        select(Participant, Account, last_cert.c.valid_until, func.coalesce(debts.c.debt, 0))
+        .join(Account, Account.participant_id == Participant.id)
+        .outerjoin(last_cert, last_cert.c.participant_id == Participant.id)
+        .outerjoin(debts, debts.c.participant_id == Participant.id)
+        .order_by(Participant.created_at, Participant.name)
+    ).all()
+    return [ParticipantRow(p, a, vu, int(d)) for p, a, vu, d in rows]
+
+
+def participant_names(db: Session) -> dict[uuid.UUID, str]:
+    return dict(db.execute(select(Participant.id, Participant.name)).all())
+
+
+@dataclass
+class ParticipantCard:
+    participant: Participant
+    account: Account
+    sync: SyncState | None
+    certificates: list[Certificate]
+    transactions: list[Transaction]
+    ledger: list[LedgerEntry]
+    violations: list[Violation]
+    debt: int
+
+
+def participant_card(db: Session, participant_id: uuid.UUID, limit: int = 200) -> ParticipantCard:
+    participant = db.get(Participant, participant_id)
+    if participant is None:
+        raise NotFound("participant_not_found", "Участник не найден")
+    account = db.scalars(select(Account).where(Account.participant_id == participant_id)).one()
+    return ParticipantCard(
+        participant=participant,
+        account=account,
+        sync=db.get(SyncState, participant_id),
+        certificates=list(db.scalars(
+            select(Certificate).where(Certificate.participant_id == participant_id).order_by(Certificate.serial.desc()).limit(20)
+        )),
+        transactions=list(db.scalars(
+            select(Transaction)
+            .where(or_(Transaction.payer_id == participant_id, Transaction.payee_id == participant_id))
+            .order_by(Transaction.received_at.desc(), Transaction.seq.desc())
+            .limit(limit)
+        )),
+        ledger=list(db.scalars(
+            select(LedgerEntry).where(LedgerEntry.account_id == account.id).order_by(LedgerEntry.id.desc()).limit(limit)
+        )),
+        violations=list(db.scalars(
+            select(Violation).where(Violation.participant_id == participant_id).order_by(Violation.id)
+        )),
+        debt=int(db.scalar(select(func.coalesce(func.sum(Debt.amount), 0)).where(Debt.participant_id == participant_id))),
+    )
+
+
+def audit_log(db: Session, limit: int = 500) -> list[tuple[AdminAuditLog, str | None]]:
+    return list(db.execute(
+        select(AdminAuditLog, Admin.login)
+        .outerjoin(Admin, Admin.id == AdminAuditLog.admin_id)
+        .order_by(AdminAuditLog.id.desc())
+        .limit(limit)
+    ).all())

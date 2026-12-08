@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% set p = card.participant %}
+{% block title %}{{ p.name }}{% endblock %}
+{% block content %}
+<h1>{{ p.name }} <span class="mono muted">{{ p.id.hex[:4]|upper }}</span></h1>
+<div class="grid">
+  <div class="card">
+    <p>Статус: <span class="status-{{ p.status.value }}">{{ STATUS_LABELS[p.status.value] }}</span>
+      {% if p.status_reason %}<br><span class="muted">{{ p.status_reason }}</span>{% endif %}</p>
+    <p class="mono">{{ p.id }}</p>
+    <p>Свободный остаток: <strong>{{ card.account.balance|money }}</strong><br>
+       Резерв: <strong>{{ card.account.reserved|money }}</strong><br>
+       Исполнено платежей: {{ card.account.cleared_paid|money }}<br>
+       Предел сертификата: {{ (card.account.cleared_paid + card.account.reserved)|money }}<br>
+       {% if card.debt %}Задолженность перед оператором: <strong>{{ card.debt|money }}</strong><br>{% endif %}
+       Последняя синхронизация: {{ card.sync.last_synced_at|dt if card.sync else "—" }}</p>
+  </div>
+  <div class="card">
+    <form method="post" action="/admin/participants/{{ p.id }}/deposit">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Зачислить на свободный счет, ₽ <input name="amount" inputmode="decimal" required></label>
+      <button type="submit">Зачислить</button>
+    </form>
+    {% if p.status.value == "pending" %}
+    <form method="post" action="/admin/participants/{{ p.id }}/registration-code" style="margin-top:12px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <p class="muted">Код регистрации действует до {{ p.registration_code_expires|dt }}</p>
+      <button type="submit">Выдать новый код регистрации</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if card.violations %}
+<h2>Нарушения</h2>
+<table>
+  <tr><th>№</th><th>Тип</th><th class="num">Номер платежа</th><th>Выявлено</th></tr>
+  {% for v in card.violations %}
+  <tr><td><a href="/admin/violations#v{{ v.id }}">{{ v.id }}</a></td><td>{{ VIOLATION_LABELS[v.kind.value] }}</td>
+      <td class="num">{{ v.seq }}</td><td>{{ v.detected_at|dt }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+<h2>Транзакции</h2>
+<table>
+  <tr><th>Направление</th><th>Контрагент</th><th class="num">Сумма</th><th class="num">seq</th><th class="num">Накоплено</th>
+      <th>Оформлена</th><th>Клиринг</th><th>tx_hash</th></tr>
+  {% for t in card.transactions %}
+  {% set outgoing = t.payer_id == p.id %}
+  <tr>
+    <td>{{ "исходящая" if outgoing else "входящая" }}</td>
+    <td>{{ names.get(t.payee_id if outgoing else t.payer_id, "?") }}</td>
+    <td class="num">{{ t.amount|money }}</td>
+    <td class="num">{{ t.seq if outgoing else "" }}</td>
+    <td class="num">{{ t.cumulative|money if outgoing else "" }}</td>
+    <td>{{ t.created_at|dt }}</td>
+    <td>{% if t.cleared_run_id %}<a href="/admin/clearing/{{ t.cleared_run_id }}">сеанс {{ t.cleared_run_id }}</a>{% else %}<span class="muted">ожидает</span>{% endif %}</td>
+    <td class="mono">{{ t.tx_hash|short_hex }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="8" class="muted">Транзакций нет</td></tr>
+  {% endfor %}
+</table>
+
+<h2>История движения средств</h2>
+<table>
+  <tr><th>Время</th><th>Операция</th><th class="num">Сумма</th><th class="num">Остаток после</th><th class="num">Резерв после</th><th>Основание</th></tr>
+  {% for e in card.ledger %}
+  <tr>
+    <td>{{ e.created_at|dt }}</td><td>{{ LEDGER_LABELS[e.kind.value] }}</td>
+    <td class="num">{{ e.amount|money }}</td><td class="num">{{ e.balance_after|money }}</td><td class="num">{{ e.reserved_after|money }}</td>
+    <td>{% if e.run_id %}<a href="/admin/clearing/{{ e.run_id }}">сеанс {{ e.run_id }}</a>{% elif e.admin_id %}администратор{% else %}клиент{% endif %}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">Операций нет</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Сертификаты</h2>
+<table>
+  <tr><th class="num">serial</th><th class="num">Предел</th><th>Действует с</th><th>Действует до</th></tr>
+  {% for c in card.certificates %}
+  <tr><td class="num">{{ c.serial }}</td><td class="num">{{ c.spend_cap|money }}</td><td>{{ c.valid_from|dt }}</td><td>{{ c.valid_until|dt }}</td></tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">Сертификатов нет</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

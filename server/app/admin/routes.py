@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import uuid
+
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from ..db.session import get_db
-from ..services import admins
+from ..services import admins, participants, queries
 from ..services.errors import ServiceError
 from . import security
 from .security import AdminSession, check_csrf, current_session
-from .views import render
+from .views import AmountError, parse_rubles, render
 
 router = APIRouter(prefix="/admin")
 
@@ -75,3 +77,92 @@ def logout(csrf_token: str = Form(""), session: AdminSession = Depends(current_s
 @router.get("/")
 def index(session: AdminSession = Depends(current_session)):
     return redirect("/admin/participants")
+
+
+# --- Участники -------------------------------------------------------------
+
+@router.get("/participants")
+def participants_page(request: Request, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
+    return render(request, "participants.html", session, rows=queries.participants(db))
+
+
+@router.post("/participants")
+def create_participant(
+    request: Request,
+    name: str = Form(""),
+    initial_deposit: str = Form("0"),
+    csrf_token: str = Form(""),
+    session: AdminSession = Depends(current_session),
+    db: Session = Depends(get_db),
+):
+    check_csrf(session, csrf_token)
+    try:
+        amount = parse_rubles(initial_deposit or "0")
+        created = participants.create_participant(db, session.admin.id, name, amount)
+    except (ServiceError, AmountError) as exc:
+        db.rollback()
+        return render(request, "participants.html", session, status_code=400, rows=queries.participants(db),
+                      error=getattr(exc, "message", str(exc)), form_name=name, form_deposit=initial_deposit)
+    return render(request, "registration_code.html", session, participant=created.participant,
+                  code=created.registration_code, expires=created.participant.registration_code_expires)
+
+
+@router.get("/participants/{participant_id}")
+def participant_page(
+    request: Request, participant_id: uuid.UUID, notice: str | None = None,
+    session: AdminSession = Depends(current_session), db: Session = Depends(get_db),
+):
+    return _participant_page(request, session, db, participant_id, notice=_NOTICES.get(notice or ""))
+
+
+_NOTICES = {
+    "deposit": "Сумма зачислена на счет",
+    "suspended": "Участник приостановлен",
+    "resumed": "Приостановка снята",
+}
+
+
+def _participant_page(request, session, db, participant_id, status_code=200, **extra):
+    try:
+        card = queries.participant_card(db, participant_id)
+    except ServiceError as exc:
+        return render(request, "message.html", session, status_code=exc.status_code, error=exc.message)
+    return render(request, "participant.html", session, status_code=status_code, card=card,
+                  names=queries.participant_names(db), **extra)
+
+
+@router.post("/participants/{participant_id}/deposit")
+def deposit(
+    request: Request, participant_id: uuid.UUID, amount: str = Form(""), csrf_token: str = Form(""),
+    session: AdminSession = Depends(current_session), db: Session = Depends(get_db),
+):
+    check_csrf(session, csrf_token)
+    try:
+        participants.deposit(db, session.admin.id, participant_id, parse_rubles(amount))
+    except (ServiceError, AmountError) as exc:
+        db.rollback()
+        return _participant_page(request, session, db, participant_id, status_code=400, error=getattr(exc, "message", str(exc)))
+    return redirect(f"/admin/participants/{participant_id}?notice=deposit")
+
+
+@router.post("/participants/{participant_id}/registration-code")
+def registration_code(
+    request: Request, participant_id: uuid.UUID, csrf_token: str = Form(""),
+    session: AdminSession = Depends(current_session), db: Session = Depends(get_db),
+):
+    check_csrf(session, csrf_token)
+    try:
+        code = participants.new_registration_code(db, session.admin.id, participant_id)
+    except ServiceError as exc:
+        db.rollback()
+        return _participant_page(request, session, db, participant_id, status_code=400, error=exc.message)
+    card = queries.participant_card(db, participant_id)
+    return render(request, "registration_code.html", session, participant=card.participant, code=code,
+                  expires=card.participant.registration_code_expires)
+
+
+# --- Журнал действий -------------------------------------------------------
+
+@router.get("/audit")
+def audit_page(request: Request, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
+    return render(request, "audit.html", session, entries=queries.audit_log(db))

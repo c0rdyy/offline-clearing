@@ -73,6 +73,8 @@ def current_session(request: Request, db: Session = Depends(get_db)) -> AdminSes
     if claims["exp"] <= clock.now_ts():
         raise NotAuthenticated()
     admin = db.get(Admin, admin_id)
+    if admin is not None:
+        db.expunge(admin)  # объект остается читаемым после rollback
     db.rollback()  # закрыть неявную транзакцию чтения: сервисы открывают свою
     if admin is None:
         raise NotAuthenticated()
