@@ -1,0 +1,101 @@
+{
+  "format_version": 1,
+  "description": "Оформление платежа участником A (п. 4.1). Сертификат A — в keys.json. Подпись в expected детерминирована (RFC 6979); Swift сравнивает body и проверяет подпись.",
+  "payer": "A",
+  "certificate": "0100000001064f53531b2949048f979df2ddb4516e04d9d110533864d28fbcf3deb4f0780e61906dd41122a780370db3c993d625060ba2bf6b25730f8597f80d48d77c1bb02f903a9ab766b11625221fa270705eb66400000000000186a0000000006933c34000000000693cfdc077526d3298a9a9c72e74092eebce179eb5c94b3031bacac2883fd0e35fc5a8fe4950291e5ec305ef4ddd8ce2ad1257cf71dfbe54fbe706b2b2ad5b51e051e3ad",
+  "cases": [
+    {
+      "name": "first_payment",
+      "last_tx": null,
+      "payee": "B",
+      "amount": 60000,
+      "now": 1765003600,
+      "tx_id": "b734939e-8066-412c-a632-2b7da233ba17",
+      "expected": {
+        "version": 1,
+        "tx_id": "b734939e-8066-412c-a632-2b7da233ba17",
+        "payer_id": "064f5353-1b29-4904-8f97-9df2ddb4516e",
+        "payee_id": "129dfefa-6a32-4e2b-9288-6ce81e2e4721",
+        "amount": 60000,
+        "seq": 1,
+        "cumulative": 60000,
+        "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "created_at": 1765003600,
+        "cert_serial": 1,
+        "signature": "dedcf0e5b71aa72f13c677e9fc0420fb1e03bd348000fea093af100f595736ad73cd20c1a9de36443fc2f9476d27abedb71c0684bdd3e9e1b7cbbf32800afe9a",
+        "body": "01b734939e8066412ca6322b7da233ba17064f53531b2949048f979df2ddb4516e129dfefa6a324e2b92886ce81e2e4721000000000000ea6000000001000000000000ea600000000000000000000000000000000000000000000000000000000000000000000000006933d15000000001",
+        "raw": "01b734939e8066412ca6322b7da233ba17064f53531b2949048f979df2ddb4516e129dfefa6a324e2b92886ce81e2e4721000000000000ea6000000001000000000000ea600000000000000000000000000000000000000000000000000000000000000000000000006933d15000000001dedcf0e5b71aa72f13c677e9fc0420fb1e03bd348000fea093af100f595736ad73cd20c1a9de36443fc2f9476d27abedb71c0684bdd3e9e1b7cbbf32800afe9a",
+        "tx_hash": "3334297318c52932128557bb63788b1aa819549f0930f20163a21840bfc72f16"
+      }
+    },
+    {
+      "name": "second_payment_to_limit",
+      "last_tx": "01b734939e8066412ca6322b7da233ba17064f53531b2949048f979df2ddb4516e129dfefa6a324e2b92886ce81e2e4721000000000000ea6000000001000000000000ea600000000000000000000000000000000000000000000000000000000000000000000000006933d15000000001dedcf0e5b71aa72f13c677e9fc0420fb1e03bd348000fea093af100f595736ad73cd20c1a9de36443fc2f9476d27abedb71c0684bdd3e9e1b7cbbf32800afe9a",
+      "payee": "C",
+      "amount": 40000,
+      "now": 1765003600,
+      "tx_id": "5a5f5d23-2d12-4d29-9594-326e0d9d7fb9",
+      "expected": {
+        "version": 1,
+        "tx_id": "5a5f5d23-2d12-4d29-9594-326e0d9d7fb9",
+        "payer_id": "064f5353-1b29-4904-8f97-9df2ddb4516e",
+        "payee_id": "2f0b5dfb-ec33-476d-8ac4-101135bf1257",
+        "amount": 40000,
+        "seq": 2,
+        "cumulative": 100000,
+        "prev_hash": "3334297318c52932128557bb63788b1aa819549f0930f20163a21840bfc72f16",
+        "created_at": 1765003600,
+        "cert_serial": 1,
+        "signature": "7b479102616e414b613c37b00f966786b760ad946f86f26fcbae9cda06fd2e8d18edbc9c48313d1f9248cb3363003e1ea5c039e0bf9d5080413ae4013232c066",
+        "body": "015a5f5d232d124d299594326e0d9d7fb9064f53531b2949048f979df2ddb4516e2f0b5dfbec33476d8ac4101135bf12570000000000009c400000000200000000000186a03334297318c52932128557bb63788b1aa819549f0930f20163a21840bfc72f16000000006933d15000000001",
+        "raw": "015a5f5d232d124d299594326e0d9d7fb9064f53531b2949048f979df2ddb4516e2f0b5dfbec33476d8ac4101135bf12570000000000009c400000000200000000000186a03334297318c52932128557bb63788b1aa819549f0930f20163a21840bfc72f16000000006933d150000000017b479102616e414b613c37b00f966786b760ad946f86f26fcbae9cda06fd2e8d18edbc9c48313d1f9248cb3363003e1ea5c039e0bf9d5080413ae4013232c066",
+        "tx_hash": "bf76b4c9ff2405dee88c527a3c9d94829cd754536fd828c4867d61c113884a92"
+      }
+    },
+    {
+      "name": "limit_exceeded",
+      "last_tx": "015a5f5d232d124d299594326e0d9d7fb9064f53531b2949048f979df2ddb4516e2f0b5dfbec33476d8ac4101135bf12570000000000009c400000000200000000000186a03334297318c52932128557bb63788b1aa819549f0930f20163a21840bfc72f16000000006933d150000000017b479102616e414b613c37b00f966786b760ad946f86f26fcbae9cda06fd2e8d18edbc9c48313d1f9248cb3363003e1ea5c039e0bf9d5080413ae4013232c066",
+      "payee": "B",
+      "amount": 1,
+      "now": 1765003600,
+      "tx_id": "5e12bb3c-7e25-4c2a-9f55-d23fb80bd732",
+      "error": "limit_exceeded"
+    },
+    {
+      "name": "limit_exceeded_first",
+      "last_tx": null,
+      "payee": "B",
+      "amount": 100001,
+      "now": 1765003600,
+      "tx_id": "5e12bb3c-7e25-4c2a-9f55-d23fb80bd732",
+      "error": "limit_exceeded"
+    },
+    {
+      "name": "certificate_expired",
+      "last_tx": null,
+      "payee": "B",
+      "amount": 100,
+      "now": 1765604801,
+      "tx_id": "5e12bb3c-7e25-4c2a-9f55-d23fb80bd732",
+      "error": "certificate_expired"
+    },
+    {
+      "name": "certificate_not_yet_valid",
+      "last_tx": null,
+      "payee": "B",
+      "amount": 100,
+      "now": 1764999999,
+      "tx_id": "5e12bb3c-7e25-4c2a-9f55-d23fb80bd732",
+      "error": "certificate_not_yet_valid"
+    },
+    {
+      "name": "zero_amount",
+      "last_tx": null,
+      "payee": "B",
+      "amount": 0,
+      "now": 1765003600,
+      "tx_id": "5e12bb3c-7e25-4c2a-9f55-d23fb80bd732",
+      "error": "invalid_amount"
+    }
+  ]
+}
