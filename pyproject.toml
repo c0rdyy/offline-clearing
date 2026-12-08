@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "offline-clearing-protocol"
+version = "0.1.0"
+description = "Эталонная реализация протокола автономных взаиморасчетов и клиринга"
+requires-python = ">=3.12"
+dependencies = ["cryptography>=44"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["protocol"]
+
+[tool.pytest.ini_options]
+testpaths = ["protocol/tests"]
+pythonpath = ["."]
+addopts = "-q"
