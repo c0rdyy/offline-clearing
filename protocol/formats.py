@@ -302,6 +302,27 @@ class JournalEntry:
     def tx_hash(self) -> bytes:
         return sha256(self.tx)
 
+    @classmethod
+    def append(
+        cls,
+        prev: "JournalEntry | None",
+        direction: str,
+        tx: bytes,
+        recorded_at: int,
+        payer_certificate: bytes | None = None,
+    ) -> "JournalEntry":
+        """Создать следующую запись журнала после prev (None — первая запись)."""
+        index = prev.index + 1 if prev else 0
+        prev_hash = prev.entry_hash if prev else ZERO_HASH
+        return cls(
+            index=index,
+            direction=direction,
+            tx=tx,
+            recorded_at=recorded_at,
+            entry_hash=entry_hash(prev_hash, direction, sha256(tx), recorded_at),
+            payer_certificate=payer_certificate,
+        )
+
 
 # --- Вспомогательное -----------------------------------------------------
 
