@@ -28,6 +28,19 @@
       <button type="submit">Выдать новый код регистрации</button>
     </form>
     {% endif %}
+    {% if p.status.value == "active" %}
+    <form method="post" action="/admin/participants/{{ p.id }}/suspend" style="margin-top:12px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Причина приостановки <input name="reason" placeholder="Например, заявление об утере устройства"></label>
+      <button type="submit">Приостановить</button>
+    </form>
+    {% elif p.status.value == "suspended" %}
+    <form method="post" action="/admin/participants/{{ p.id }}/resume" style="margin-top:12px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if card.violations %}<p class="error">У участника есть нарушения ({{ card.violations|length }}).</p>{% endif %}
+      <button type="submit">Снять приостановку</button>
+    </form>
+    {% endif %}
   </div>
 </div>
 

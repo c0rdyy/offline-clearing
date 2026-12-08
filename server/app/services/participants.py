@@ -8,11 +8,11 @@ import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .. import clock
-from ..db.models import Account, AccountKind, LedgerKind, Participant, ParticipantStatus, SyncState
+from ..db.models import Account, AccountKind, LedgerKind, Participant, ParticipantStatus, SyncState, Violation
 from . import audit, ledger
 from .errors import NotFound, ServiceError
 
@@ -102,4 +102,34 @@ def _get_for_update(db: Session, participant_id: uuid.UUID) -> Participant:
     participant = db.scalar(select(Participant).where(Participant.id == participant_id).with_for_update())
     if participant is None:
         raise NotFound("participant_not_found", "Участник не найден")
+    return participant
+
+
+def suspend(db: Session, admin_id: uuid.UUID | None, participant_id: uuid.UUID, reason: str) -> Participant:
+    """Приостановить участника (например, по заявлению об утере устройства).
+
+    Новые сертификаты не выдаются, резерв не пополняется; последний сертификат
+    перестает приниматься по истечении срока. Синхронизация журнала продолжается.
+    """
+    reason = reason.strip() or "Приостановлен администратором"
+    with db.begin():
+        participant = _get_for_update(db, participant_id)
+        if participant.status != ParticipantStatus.active:
+            raise ServiceError("not_active", "Приостановить можно только активного участника")
+        participant.status = ParticipantStatus.suspended
+        participant.status_reason = reason
+        audit.record(db, admin_id, "participant_suspended", participant_id=participant_id, reason=reason)
+    return participant
+
+
+def resume(db: Session, admin_id: uuid.UUID | None, participant_id: uuid.UUID) -> Participant:
+    """Снять приостановку: при следующей синхронизации участник получит сертификат."""
+    with db.begin():
+        participant = _get_for_update(db, participant_id)
+        if participant.status != ParticipantStatus.suspended:
+            raise ServiceError("not_suspended", "Участник не приостановлен")
+        violations = db.scalar(select(func.count()).select_from(Violation).where(Violation.participant_id == participant_id))
+        participant.status = ParticipantStatus.active
+        participant.status_reason = None
+        audit.record(db, admin_id, "participant_resumed", participant_id=participant_id, violations=violations)
     return participant

@@ -9,7 +9,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from ..db.session import get_db
-from ..services import admins, clearing, participants, queries
+from ..services import admins, clearing, node_settings, participants, queries
 from ..services.errors import ServiceError
 from . import security
 from .security import AdminSession, check_csrf, current_session
@@ -159,6 +159,60 @@ def registration_code(
     card = queries.participant_card(db, participant_id)
     return render(request, "registration_code.html", session, participant=card.participant, code=code,
                   expires=card.participant.registration_code_expires)
+
+
+@router.post("/participants/{participant_id}/suspend")
+def suspend(
+    request: Request, participant_id: uuid.UUID, reason: str = Form(""), csrf_token: str = Form(""),
+    session: AdminSession = Depends(current_session), db: Session = Depends(get_db),
+):
+    check_csrf(session, csrf_token)
+    try:
+        participants.suspend(db, session.admin.id, participant_id, reason)
+    except ServiceError as exc:
+        db.rollback()
+        return _participant_page(request, session, db, participant_id, status_code=400, error=exc.message)
+    return redirect(f"/admin/participants/{participant_id}?notice=suspended")
+
+
+@router.post("/participants/{participant_id}/resume")
+def resume(
+    request: Request, participant_id: uuid.UUID, csrf_token: str = Form(""),
+    session: AdminSession = Depends(current_session), db: Session = Depends(get_db),
+):
+    check_csrf(session, csrf_token)
+    try:
+        participants.resume(db, session.admin.id, participant_id)
+    except ServiceError as exc:
+        db.rollback()
+        return _participant_page(request, session, db, participant_id, status_code=400, error=exc.message)
+    return redirect(f"/admin/participants/{participant_id}?notice=resumed")
+
+
+# --- Настройки -----------------------------------------------------------------
+
+@router.get("/settings")
+def settings_page(request: Request, saved: int = 0, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
+    return render(request, "settings.html", session, days=node_settings.cert_validity_days(db),
+                  notice="Настройка сохранена" if saved else None)
+
+
+@router.post("/settings")
+def save_settings(
+    request: Request, cert_validity_days: str = Form(""), csrf_token: str = Form(""),
+    session: AdminSession = Depends(current_session), db: Session = Depends(get_db),
+):
+    check_csrf(session, csrf_token)
+    try:
+        days = int(cert_validity_days)
+    except ValueError:
+        days = 0
+    try:
+        node_settings.set_cert_validity_days(db, session.admin.id, days)
+    except ServiceError as exc:
+        db.rollback()
+        return render(request, "settings.html", session, status_code=400, error=exc.message, days=cert_validity_days)
+    return redirect("/admin/settings?saved=1")
 
 
 # --- Журнал действий -------------------------------------------------------

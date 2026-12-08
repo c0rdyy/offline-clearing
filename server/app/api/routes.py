@@ -16,7 +16,7 @@ from protocol import PROTOCOL_VERSION, crypto
 from .. import clock
 from ..db.models import Certificate
 from ..db.session import get_db
-from ..services import challenges, node_settings, registration, sync as sync_service
+from ..services import challenges, node_settings, registration, reserve, sync as sync_service
 from ..services.challenges import AuthError
 from ..services.errors import ServiceError
 from . import schemas
@@ -139,3 +139,16 @@ def sync(request: Request, signed: SignedRequest = Depends(signed_request), db: 
         "rejected": [{"index": r.index, "code": r.code, "message": r.message} for r in result.rejected],
         "clearing_report": result.report,
     }
+
+
+# --- Пополнение резерва ------------------------------------------------------
+
+@router.post("/reserve/top-up", response_model=schemas.TopUpOut)
+def top_up(request: Request, signed: SignedRequest = Depends(signed_request), db: Session = Depends(get_db)):
+    data = signed.parse(schemas.TopUpIn)
+    public_key = sync_service.load_public_key(db, data.participant_id)
+    challenges.consume(db, signed.challenge_id, public_key, signed.body, signed.signature)
+    result = reserve.top_up(db, request.app.state.settings.node_key, data.participant_id, data.amount)
+    return schemas.TopUpOut(
+        certificate=certificate_info(result.certificate), balance=result.account.balance, reserved=result.account.reserved
+    )
