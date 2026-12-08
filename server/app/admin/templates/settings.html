@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Настройки{% endblock %}
+{% block content %}
+<h1>Настройки узла</h1>
+<form method="post" action="/admin/settings" class="card narrow">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Срок действия сертификата, суток (1–90)
+    <input name="cert_validity_days" inputmode="numeric" value="{{ days }}" required></label>
+  <p class="muted">Применяется к сертификатам, которые узел выдаст при следующих синхронизациях и пополнениях резерва.
+     Чем короче срок, тем меньше времени у нарушителя на платежи без синхронизации.</p>
+  <button type="submit">Сохранить</button>
+</form>
+{% endblock %}

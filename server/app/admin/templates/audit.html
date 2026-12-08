@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Журнал действий{% endblock %}
+{% block content %}
+<h1>Журнал действий администратора</h1>
+<table>
+  <tr><th>Время</th><th>Администратор</th><th>Действие</th><th>Подробности</th></tr>
+  {% for entry, login in entries %}
+  <tr>
+    <td>{{ entry.created_at|dt }}</td>
+    <td>{{ login or "—" }}</td>
+    <td>{{ entry.action }}</td>
+    <td class="mono">{% for k, v in entry.details.items() %}{{ k }}={{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

@@ -1,0 +1,72 @@
+# Узел синхронизации и клиринга.
+#   cd deploy && ./gen-secrets.sh && docker compose up --build -d
+#   docker compose exec api python -m app.cli create-admin admin
+#   docker compose exec api python -m app.seed          (тестовые данные)
+# Веб-интерфейс администратора: https://localhost/admin/
+name: offline-clearing
+
+x-api-image: &api-image
+  build: { context: .., dockerfile: server/Dockerfile }
+  image: offline-clearing-api
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: clearing
+      POSTGRES_USER: clearing_owner                 # владелец схемы, только для миграций
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password
+    secrets: [db_owner_password, db_password]
+    volumes:
+      # Том с базой размещается на разделе, зашифрованном LUKS (см. deploy/README.md).
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/10-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clearing_owner -d clearing"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  migrate:
+    <<: *api-image
+    command: ["sh", "-c", "alembic upgrade head && python -m app.cli grant-app-role clearing_app"]
+    environment:
+      DB_USER: clearing_owner
+      DB_PASSWORD_FILE: /run/secrets/db_owner_password
+    secrets: [db_owner_password]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *api-image
+    environment:
+      DB_USER: clearing_app                          # минимальные права: без DELETE и изменения схемы
+      COOKIE_SECURE: "1"
+    secrets: [db_password, node_key.pem, jwt_secret]
+    expose: ["8000"]                                 # наружу только через nginx
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    secrets: [tls.crt, tls.key]
+    ports:
+      - "443:443"
+      - "80:80"
+    depends_on: [api]
+    restart: unless-stopped
+
+secrets:
+  db_owner_password: { file: ./secrets/db_owner_password }
+  db_password: { file: ./secrets/db_password }
+  node_key.pem: { file: ./secrets/node_key.pem }
+  jwt_secret: { file: ./secrets/jwt_secret }
+  tls.crt: { file: ./secrets/tls.crt }
+  tls.key: { file: ./secrets/tls.key }
+
+volumes:
+  pgdata:

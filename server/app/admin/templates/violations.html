@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Нарушения{% endblock %}
+{% block content %}
+<h1>Нарушения</h1>
+{% for row in rows %}
+{% set v = row.violation %}
+<div class="card" id="v{{ v.id }}">
+  <h2 style="margin-top:0">№ {{ v.id }}. {{ VIOLATION_LABELS[v.kind.value]|capitalize }}:
+    <a href="/admin/participants/{{ row.participant.id }}">{{ row.participant.name }}</a>, платеж № {{ v.seq }}</h2>
+  <p>Выявлено {{ v.detected_at|dt }}{% if v.detected_by %} при синхронизации участника {{ names.get(v.detected_by, "?") }}{% endif %}.
+     Статус нарушителя: <span class="status-{{ row.participant.status.value }}">{{ STATUS_LABELS[row.participant.status.value] }}</span></p>
+  <p>Покрытие: из резерва {{ v.covered_reserve|money }}, со счета {{ v.covered_balance|money }},
+     оператором {{ v.covered_operator|money }}; задолженность {{ row.debt|money }}</p>
+  <table>
+    <tr><th>Доказательство: подписанная транзакция</th><th>Получатель</th><th class="num">Сумма</th><th class="num">seq</th>
+        <th class="num">Накоплено</th><th>prev_hash</th><th>tx_id</th><th>Оформлена</th></tr>
+    {% for t in row.evidence %}
+    <tr>
+      <td class="mono">{{ t.tx_hash.hex() }}</td>
+      <td>{{ names.get(t.payee_id, "?") }}</td>
+      <td class="num">{{ t.amount|money }}</td><td class="num">{{ t.seq }}</td><td class="num">{{ t.cumulative|money }}</td>
+      <td class="mono">{{ t.prev_hash|short_hex }}</td><td class="mono">{{ t.tx_id }}</td><td>{{ t.created_at|dt }}</td>
+    </tr>
+    <tr><td colspan="8" class="mono muted" style="word-break:break-all">raw: {{ t.raw.hex() }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}
+<p class="muted">Нарушений не выявлено.</p>
+{% endfor %}
+{% endblock %}

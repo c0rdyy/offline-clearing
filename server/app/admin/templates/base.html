@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Узел{% endblock %} · Администратор</title>
+  <link rel="stylesheet" href="/admin/static/style.css">
+</head>
+<body>
+{% if admin %}
+<header>
+  <strong>Узел взаиморасчетов</strong>
+  <nav>
+    <a href="/admin/participants">Участники</a>
+    <a href="/admin/clearing">Клиринг</a>
+    <a href="/admin/violations">Нарушения</a>
+    <a href="/admin/settings">Настройки</a>
+    <a href="/admin/audit">Журнал действий</a>
+  </nav>
+  <form method="post" action="/admin/logout" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <span class="muted">{{ admin.login }}</span> <button type="submit">Выйти</button>
+  </form>
+</header>
+{% endif %}
+<main>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  {% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

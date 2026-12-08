@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Код регистрации{% endblock %}
+{% block content %}
+<h1>Код регистрации: {{ participant.name }}</h1>
+<div class="card narrow">
+  <p class="code">{{ code }}</p>
+  <p>Действует до {{ expires|dt }}. Передайте код участнику: он вводит его в приложении при регистрации.</p>
+  <p class="muted">Код показывается один раз, в базе хранится только его хеш.</p>
+  <p><a href="/admin/participants/{{ participant.id }}">К карточке участника</a></p>
+</div>
+{% endblock %}

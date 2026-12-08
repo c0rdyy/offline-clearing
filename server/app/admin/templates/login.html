@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Вход{% endblock %}
+{% block content %}
+<h1>Вход администратора</h1>
+<form method="post" action="/admin/login" class="card narrow">
+  <input type="hidden" name="csrf_token" value="{{ login_csrf }}">
+  <label>Логин <input name="login" value="{{ login or '' }}" autocomplete="username" required autofocus></label>
+  <label>Пароль <input name="password" type="password" autocomplete="current-password" required></label>
+  <button type="submit">Войти</button>
+</form>
+{% endblock %}
