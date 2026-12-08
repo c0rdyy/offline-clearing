@@ -54,7 +54,7 @@ def node_key():
 def settings(database_url, node_key):
     from app.config import Settings
 
-    return Settings(database_url=database_url, node_key=node_key, jwt_secret=b"test-jwt-secret", cookie_secure=True)
+    return Settings(database_url=database_url, node_key=node_key, jwt_secret=b"test-jwt-secret-0123456789abcdef-xyz", cookie_secure=True)
 
 
 @pytest.fixture(scope="session")
@@ -98,3 +98,66 @@ def client(app, database_url):
 def db(app, database_url):
     with app.state.session_factory() as session:
         yield session
+
+
+# --- Часы и администратор --------------------------------------------------
+
+T0 = 1_796_000_000  # 2026-11-29: фиксированное «сейчас» тестов узла
+
+
+class FakeClock:
+    def __init__(self, now: int):
+        self.now = now
+
+    def advance(self, seconds: int) -> None:
+        self.now += seconds
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    from app import clock as clock_module
+
+    fake = FakeClock(T0)
+    monkeypatch.setattr(clock_module, "now_ts", lambda: fake.now)
+    return fake
+
+
+ADMIN_LOGIN = "admin"
+ADMIN_PASSWORD = "correct horse battery"
+
+
+@pytest.fixture
+def admin(app, database_url):
+    from app.services import admins
+
+    with app.state.session_factory() as session:
+        return admins.create_admin(session, ADMIN_LOGIN, ADMIN_PASSWORD)
+
+
+def login_csrf(client) -> str:
+    import re
+
+    page = client.get("/admin/login")
+    return re.search(r'name="csrf_token" value="([0-9a-f]+)"', page.text).group(1)
+
+
+def do_login(client, login=ADMIN_LOGIN, password=ADMIN_PASSWORD):
+    return client.post(
+        "/admin/login",
+        data={"login": login, "password": password, "csrf_token": login_csrf(client)},
+        follow_redirects=False,
+    )
+
+
+def page_csrf(client, url: str = "/admin/participants") -> str:
+    import re
+
+    page = client.get(url)
+    return re.search(r'name="csrf_token" value="([0-9a-f]+)"', page.text).group(1)
+
+
+@pytest.fixture
+def admin_client(client, admin, clock):
+    response = do_login(client)
+    assert response.status_code == 303, response.text
+    return client
