@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Сеанс {{ d.run.id }}{% endblock %}
+{% block content %}
+<h1>Сеанс клиринга № {{ d.run.id }}</h1>
+<p>Запущен {{ d.run.started_at|dt }}{% if d.started_by %} администратором {{ d.started_by }}{% endif %}, завершен {{ d.run.finished_at|dt }}.
+   Исполнено транзакций: <strong>{{ d.run.tx_count }}</strong> на {{ d.run.total_amount|money }}.</p>
+
+<h2>Позиции участников</h2>
+<table>
+  <tr><th>Участник</th><th class="num">Исходящие (paid)</th><th class="num">Входящие (received)</th><th class="num">Нетто (net)</th>
+      <th class="num">Свободный остаток сейчас</th><th class="num">Резерв сейчас</th></tr>
+  {% set ns = namespace(paid=0, received=0, net=0) %}
+  {% for pos, acc in d.positions %}
+  {% set ns.paid = ns.paid + pos.paid %}{% set ns.received = ns.received + pos.received %}{% set ns.net = ns.net + pos.net %}
+  <tr><td><a href="/admin/participants/{{ pos.participant_id }}">{{ names.get(pos.participant_id, "?") }}</a></td>
+      <td class="num">{{ pos.paid|money }}</td><td class="num">{{ pos.received|money }}</td><td class="num">{{ pos.net|money }}</td>
+      <td class="num">{{ acc.balance|money }}</td><td class="num">{{ acc.reserved|money }}</td></tr>
+  {% endfor %}
+  <tr><th>Итого</th><th class="num">{{ ns.paid|money }}</th><th class="num">{{ ns.received|money }}</th><th class="num">{{ ns.net|money }}</th><th></th><th></th></tr>
+</table>
+
+<h2>Итоговые переводы</h2>
+<table>
+  <tr><th>Должник</th><th>Кредитор</th><th class="num">Сумма</th></tr>
+  {% for t in d.transfers %}
+  <tr><td>{{ names.get(t.debtor_id, "?") }}</td><td>{{ names.get(t.creditor_id, "?") }}</td><td class="num">{{ t.amount|money }}</td></tr>
+  {% else %}
+  <tr><td colspan="3" class="muted">Переводов нет</td></tr>
+  {% endfor %}
+</table>
+<p class="muted">{{ d.run.tx_count }} транзакций заменены {{ d.transfers|length }} переводами.</p>
+{% endblock %}

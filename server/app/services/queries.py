@@ -13,6 +13,9 @@ from ..db.models import (
     AdminAuditLog,
     Admin,
     Certificate,
+    ClearingPosition,
+    ClearingRun,
+    ClearingTransfer,
     Debt,
     LedgerEntry,
     Participant,
@@ -124,3 +127,43 @@ def violations(db: Session) -> list[ViolationRow]:
         evidence.setdefault(vid, []).append(tx)
     debts = dict(db.execute(select(Debt.violation_id, func.sum(Debt.amount)).group_by(Debt.violation_id)).all())
     return [ViolationRow(v, p, evidence.get(v.id, []), int(debts.get(v.id, 0))) for v, p in rows]
+
+
+@dataclass
+class PendingSummary:
+    tx_count: int
+    amount: int
+
+
+def pending_clearing(db: Session) -> PendingSummary:
+    count, amount = db.execute(
+        select(func.count(), func.coalesce(func.sum(Transaction.amount), 0)).where(Transaction.cleared_run_id.is_(None))
+    ).one()
+    return PendingSummary(int(count), int(amount))
+
+
+def clearing_runs(db: Session, limit: int = 100) -> list[ClearingRun]:
+    return list(db.scalars(select(ClearingRun).order_by(ClearingRun.id.desc()).limit(limit)))
+
+
+@dataclass
+class RunDetails:
+    run: ClearingRun
+    positions: list[tuple[ClearingPosition, Account]]
+    transfers: list[ClearingTransfer]
+    started_by: str | None
+
+
+def clearing_run(db: Session, run_id: int) -> RunDetails:
+    run = db.get(ClearingRun, run_id)
+    if run is None:
+        raise NotFound("run_not_found", "Сеанс клиринга не найден")
+    positions = list(db.execute(
+        select(ClearingPosition, Account)
+        .join(Account, Account.participant_id == ClearingPosition.participant_id)
+        .where(ClearingPosition.run_id == run_id)
+        .order_by(ClearingPosition.net)
+    ).all())
+    transfers = list(db.scalars(select(ClearingTransfer).where(ClearingTransfer.run_id == run_id).order_by(ClearingTransfer.id)))
+    login = db.scalar(select(Admin.login).where(Admin.id == run.started_by)) if run.started_by else None
+    return RunDetails(run, positions, transfers, login)

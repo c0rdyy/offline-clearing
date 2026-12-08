@@ -29,7 +29,7 @@ def signed_post(client, path: str, payload: dict, key, *, challenge=None, tamper
     return client.post(path, content=body, headers=headers)
 
 
-@dataclass
+@dataclass(eq=False)
 class Device:
     name: str
     key: object = field(default_factory=crypto.generate_private_key)

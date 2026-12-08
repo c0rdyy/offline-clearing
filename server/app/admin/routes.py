@@ -9,7 +9,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from ..db.session import get_db
-from ..services import admins, participants, queries
+from ..services import admins, clearing, participants, queries
 from ..services.errors import ServiceError
 from . import security
 from .security import AdminSession, check_csrf, current_session
@@ -173,3 +173,36 @@ def audit_page(request: Request, session: AdminSession = Depends(current_session
 @router.get("/violations")
 def violations_page(request: Request, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
     return render(request, "violations.html", session, rows=queries.violations(db), names=queries.participant_names(db))
+
+
+# --- Клиринг -------------------------------------------------------------------
+
+@router.get("/clearing")
+def clearing_page(request: Request, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
+    return render(request, "clearing.html", session, runs=queries.clearing_runs(db), pending=queries.pending_clearing(db))
+
+
+@router.post("/clearing")
+def start_clearing(
+    request: Request, csrf_token: str = Form(""),
+    session: AdminSession = Depends(current_session), db: Session = Depends(get_db),
+):
+    check_csrf(session, csrf_token)
+    try:
+        run = clearing.run_clearing(db, session.admin.id)
+    except ServiceError as exc:
+        db.rollback()
+        return render(request, "clearing.html", session, status_code=exc.status_code, error=exc.message,
+                      runs=queries.clearing_runs(db), pending=queries.pending_clearing(db))
+    return redirect(f"/admin/clearing/{run.id}")
+
+
+@router.get("/clearing/{run_id}")
+def clearing_run_page(
+    request: Request, run_id: int, session: AdminSession = Depends(current_session), db: Session = Depends(get_db),
+):
+    try:
+        details = queries.clearing_run(db, run_id)
+    except ServiceError as exc:
+        return render(request, "message.html", session, status_code=exc.status_code, error=exc.message)
+    return render(request, "clearing_run.html", session, d=details, names=queries.participant_names(db))

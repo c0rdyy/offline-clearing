@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Клиринг{% endblock %}
+{% block content %}
+<h1>Клиринг</h1>
+<div class="card narrow">
+  <p>Ожидают исполнения: <strong>{{ pending.tx_count }}</strong> транзакций на {{ pending.amount|money }}</p>
+  <form method="post" action="/admin/clearing">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Запустить сеанс клиринга</button>
+  </form>
+</div>
+<h2>Сеансы</h2>
+<table>
+  <tr><th>№</th><th>Начат</th><th>Завершен</th><th class="num">Транзакций</th><th class="num">Оборот</th><th>Статус</th></tr>
+  {% for run in runs %}
+  <tr><td><a href="/admin/clearing/{{ run.id }}">{{ run.id }}</a></td><td>{{ run.started_at|dt }}</td><td>{{ run.finished_at|dt }}</td>
+      <td class="num">{{ run.tx_count }}</td><td class="num">{{ run.total_amount|money }}</td><td>{{ "исполнен" if run.status == "finished" else run.status }}</td></tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">Сеансов еще не было</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}
