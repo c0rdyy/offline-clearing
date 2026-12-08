@@ -117,6 +117,8 @@ class Transaction:
         _check_int64(self.cumulative, "cumulative")
         _check_int64(self.created_at, "created_at")
         _check_u32(self.seq, "seq")
+        if self.seq < 1:
+            raise FormatError("seq начинается с 1")
         _check_u32(self.cert_serial, "cert_serial")
         if len(self.prev_hash) != HASH_SIZE:
             raise FormatError("prev_hash должен занимать 32 байта")
@@ -152,6 +154,8 @@ class Transaction:
             raise FormatError(f"неподдерживаемая версия транзакции {version}")
         for name, value in (("amount", amount), ("cumulative", cum), ("created_at", created)):
             _check_int64(value, name)
+        if seq < 1:
+            raise FormatError("seq начинается с 1")
         return cls(
             tx_id=uuid.UUID(bytes=tx_id),
             payer_id=uuid.UUID(bytes=payer),

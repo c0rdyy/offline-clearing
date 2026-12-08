@@ -245,6 +245,7 @@ def _formats(f: _Fixture) -> dict:
         {"kind": "transaction", "case": "version_0", "bytes": (b"\x00" + raw_tx[1:]).hex()},
         {"kind": "transaction", "case": "amount_above_int64",
          "bytes": (raw_tx[:49] + (2**63).to_bytes(8, "big") + raw_tx[57:]).hex()},
+        {"kind": "transaction", "case": "seq_0", "bytes": (raw_tx[:57] + bytes(4) + raw_tx[61:]).hex()},
         {"kind": "transaction_code", "case": "payee_type", "bytes": (b"\x01" + raw_code[1:]).hex()},
         {"kind": "transaction_code", "case": "truncated", "bytes": raw_code[:-1].hex()},
         {"kind": "payee_code", "case": "name_33_bytes", "bytes": (b"\x01" + f.ids["B"].bytes + b"x" * 33).hex()},
@@ -369,6 +370,10 @@ def _receiver(f: _Fixture) -> dict:
         ("9_seq_not_increasing", code(_resign(t1, f.keys["A"], tx_id=_uuid("tx A other"))), hist_t1, now),
         ("9_prev_hash_mismatch", code(_resign(t2, f.keys["A"], prev_hash=bytes(32))), hist_t1, now),
         ("9_cumulative_mismatch", code(_resign(t2, f.keys["A"], cumulative=2_000)), hist_t1, now),
+        ("9_first_seen_seq1_cumulative_mismatch", code(_resign(t1, f.keys["A"], cumulative=1_500)), [], now),
+        ("9_first_seen_cumulative_too_small", code(_resign(t4, f.keys["A"], cumulative=700)), [], now),
+        ("9_cumulative_not_grown_over_gap",
+         code(_resign(t4, f.keys["A"], cumulative=t2.cumulative + t4.amount)), [t1, t2], now),
     ]
     out = []
     for name, payload, history, at in cases:
@@ -395,7 +400,11 @@ def _receiver(f: _Fixture) -> dict:
     return {
         "description": "Проверки получателя B (п. 4.2). journal — ранее принятые транзакции (raw hex), "
         "из них берутся tx_id и последняя транзакция каждого плательщика. "
-        "Проверки выполняются по порядку 1–9; expected.check — номер первой несработавшей.",
+        "Проверки выполняются по порядку 1–9; expected.check — номер первой несработавшей. "
+        "Проверка 9 без предыдущих платежей плательщика: при seq = 1 prev_hash нулевой и "
+        "cumulative = amount, при seq > 1 cumulative ≥ amount + seq − 1. После предыдущего "
+        "платежа: соседний номер точно продолжает его, через пропуск "
+        "cumulative ≥ last.cumulative + amount + (seq − last.seq − 1).",
         "node_public_key": f.node_pub.hex(),
         "own_id": str(f.ids["B"]),
         "clock_skew": CLOCK_SKEW,
@@ -428,6 +437,9 @@ def _node(f: _Fixture) -> dict:
         case("honest", [t1, t2, t3]),
         case("duplicate_record", [t1, t2, Transaction.from_bytes(t2.to_bytes())]),
         case("gap", [t1, t3]),
+        case("gap_cumulative_not_grown", [t1, _resign(t3, f.keys["A"], cumulative=t1.cumulative + t3.amount)]),
+        case("first_known_cumulative_too_small", [_resign(t3, f.keys["A"], cumulative=t3.amount)]),
+        case("tx_id_reuse", [t1, _resign(t2, f.keys["A"], tx_id=t1.tx_id)]),
         case("double_spend", [t1, t2, t2x]),
         case("chain_break_prev_hash", [t1, _resign(t2, f.keys["A"], prev_hash=bytes(32))]),
         case("chain_break_cumulative", [t1, _resign(t2, f.keys["A"], cumulative=2_000)]),
@@ -466,7 +478,10 @@ def _node(f: _Fixture) -> dict:
         jcase("wrong_resume_point", entries[1:], bytes(32), 1),
     ]
     return {
-        "description": "Проверки узла (п. 4.3) и цепочки записей журнала. Сертификаты — в keys.json.",
+        "description": "Проверки узла (п. 4.3) и цепочки записей журнала. Сертификаты — в keys.json. "
+        "Дубликаты исключаются по телу транзакции (без подписи), не по tx_id. Виды нарушений: "
+        "double_spend, chain_break (в том числе рост cumulative через пропуск номера меньше "
+        "amount + число пропущенных), cap_exceeded, tx_id_reuse.",
         "violations": violations,
         "journal_chains": journal,
     }

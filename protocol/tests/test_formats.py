@@ -132,6 +132,16 @@ def test_wrong_version_rejected(cert, tx):
         Transaction.from_bytes(b"\x02" + tx.to_bytes()[1:])
 
 
+def test_seq_zero_rejected(tx):
+    """Номера платежей начинаются с 1: seq = 0 выпадал бы из проверок цепочки."""
+    raw = bytearray(tx.to_bytes())
+    raw[57:61] = (0).to_bytes(4, "big")
+    with pytest.raises(FormatError):
+        Transaction.from_bytes(bytes(raw))
+    with pytest.raises(FormatError):
+        Transaction(**{**tx.__dict__, "seq": 0}).body()
+
+
 def test_amount_above_int64_rejected(tx):
     raw = bytearray(tx.to_bytes())
     raw[49:57] = (2**63).to_bytes(8, "big")

@@ -1,5 +1,6 @@
 """Проверки узла при синхронизации, п. 4.3 протокола, и цепочка журнала."""
 
+import uuid
 
 import pytest
 
@@ -9,6 +10,7 @@ from protocol.verify import (
     CAP_EXCEEDED,
     CHAIN_BREAK,
     DOUBLE_SPEND,
+    TX_ID_REUSE,
     JournalChainError,
     Rejected,
     check_record,
@@ -87,6 +89,7 @@ def test_resigned_same_body_is_not_double_spend(world):
     t1 = a.pay(b, 100)
     again = t1.with_signature(crypto.sign(a.key, t1.body()))  # ECDSA дает новую подпись
     assert again.tx_hash != t1.tx_hash
+    assert deduplicate([t1, again]) == [t1]  # в клиринг идет один раз
     assert detect_violations([t1, again], world.certs) == []
 
 
@@ -123,10 +126,45 @@ def test_chain_break_first_payment(world):
     assert kinds(detect_violations([t1], world.certs)) == [(CHAIN_BREAK, 1)]
 
 
-def test_gap_is_not_violation(world):
+def test_honest_gap_is_not_violation(world):
     a, b = world.participant("A"), world.participant("B")
     t1, _, t3 = a.pay(b, 1), a.pay(b, 1), a.pay(b, 1)
     assert detect_violations([t1, t3], world.certs) == []
+    assert detect_violations([t3], world.certs) == []
+
+
+def test_gap_without_cumulative_growth_is_chain_break(world):
+    """Пропуск номера, чтобы не учитывать сделанные платежи: тратится больше предела."""
+    a, b, c = world.participant("A", spend_cap=10_000), world.participant("B"), world.participant("C")
+    t1 = a.pay(b, 10_000)
+    t3 = resign(t1, a.key, tx_id=uuid.uuid4(), payee_id=c.id, seq=3, prev_hash=t1.tx_hash)
+    [v] = detect_violations([t1, t3], world.certs)
+    assert (v.kind, v.seq, v.evidence) == (CHAIN_BREAK, 3, (t1, t3))
+
+
+def test_first_known_seq_with_too_small_cumulative(world):
+    """Даже без ранних записей seq = 3 не может иметь cumulative = amount."""
+    a, b = world.participant("A"), world.participant("B")
+    t1 = a.pay(b, 100)
+    t3 = resign(t1, a.key, tx_id=uuid.uuid4(), seq=3, prev_hash=t1.tx_hash)
+    assert kinds(detect_violations([t3], world.certs)) == [(CHAIN_BREAK, 3)]
+    assert detect_violations([resign(t3, a.key, cumulative=102)], world.certs) == []
+
+
+def test_tx_id_reuse(world):
+    """Один tx_id у двух разных платежей: обе записи сохраняются, нарушение фиксируется."""
+    a, b, c = world.participant("A"), world.participant("B"), world.participant("C")
+    t1, t2 = a.pay(b, 100), a.pay(c, 100)
+    t2 = resign(t2, a.key, tx_id=t1.tx_id)
+    assert deduplicate([t1, t2]) == [t1, t2]
+    [v] = detect_violations([t1, t2], world.certs)
+    assert (v.kind, v.seq, v.evidence) == (TX_ID_REUSE, 1, (t1, t2))
+
+
+def test_missing_certificate_is_an_error(world):
+    a, b = world.participant("A"), world.participant("B")
+    with pytest.raises(ValueError):
+        detect_violations([a.pay(b, 100)], {})
 
 
 def test_cap_exceeded(world):

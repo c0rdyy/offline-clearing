@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "description": "Проверки узла (п. 4.3) и цепочки записей журнала. Сертификаты — в keys.json.",
+  "description": "Проверки узла (п. 4.3) и цепочки записей журнала. Сертификаты — в keys.json. Дубликаты исключаются по телу транзакции (без подписи), не по tx_id. Виды нарушений: double_spend, chain_break (в том числе рост cumulative через пропуск номера меньше amount + число пропущенных), cap_exceeded, tx_id_reuse.",
   "violations": [
     {
       "name": "honest",
@@ -27,6 +27,58 @@
         "01b5fc84046db3410a81371c860c7755cc064f53531b2949048f979df2ddb4516e2f0b5dfbec33476d8ac4101135bf12570000000000000bb8000000030000000000001770e70c2f0f895124127268d873447fc2784b31e630d777ac6977bee5b8e72d35ad000000006933d15000000001c8e4ca76ad947be02589913080038935182fceb888d17db2dee1a006dc5bcd2d6c63477d1b9b1cf65f69a3a6b54bc104f97ba7a07017c2b849425ceaa548a4a9"
       ],
       "expected": []
+    },
+    {
+      "name": "gap_cumulative_not_grown",
+      "transactions": [
+        "01b734939e8066412ca6322b7da233ba17064f53531b2949048f979df2ddb4516e129dfefa6a324e2b92886ce81e2e472100000000000003e80000000100000000000003e80000000000000000000000000000000000000000000000000000000000000000000000006933d150000000011999dd776a6b047f98bf3bd3e3ce484c2312cf77e25c0b99cf0a41ed3d6910a3258b954d5765d67656f986839622f7ae02dce139998c9223a098d333f979c2d3",
+        "01b5fc84046db3410a81371c860c7755cc064f53531b2949048f979df2ddb4516e2f0b5dfbec33476d8ac4101135bf12570000000000000bb8000000030000000000000fa0e70c2f0f895124127268d873447fc2784b31e630d777ac6977bee5b8e72d35ad000000006933d15000000001c415753767000acb0d7e6484a6feebc105c0e2dc093621238e3ef252d17f1f364d19369ccf7f4f1ed27104c6b5f80eb7a89e18fb92f344f813c6a86d37f76af1"
+      ],
+      "expected": [
+        {
+          "kind": "chain_break",
+          "payer_id": "064f5353-1b29-4904-8f97-9df2ddb4516e",
+          "seq": 3,
+          "evidence": [
+            "5a615c7680d7be5d2e16b38d0853d9b21a61fb290c99f316157a7050828f2eba",
+            "85264fcbc3b19907e1e7458d6b01eac88a5307c55efdbf2d90bd67c5c613856d"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "first_known_cumulative_too_small",
+      "transactions": [
+        "01b5fc84046db3410a81371c860c7755cc064f53531b2949048f979df2ddb4516e2f0b5dfbec33476d8ac4101135bf12570000000000000bb8000000030000000000000bb8e70c2f0f895124127268d873447fc2784b31e630d777ac6977bee5b8e72d35ad000000006933d150000000019b3b24b830a1699e8e81a1e8a3a154d5f50355e6e2acd7295ff37b6b1a2a8b8956eab227650ffabb3d9c0760327b45419e8cd8fc6d870c27684a8f1b2b8a42bd"
+      ],
+      "expected": [
+        {
+          "kind": "chain_break",
+          "payer_id": "064f5353-1b29-4904-8f97-9df2ddb4516e",
+          "seq": 3,
+          "evidence": [
+            "db121b72c5411958647ab7dabac7893802b6200ebfb277a4fff1118359736900"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tx_id_reuse",
+      "transactions": [
+        "01b734939e8066412ca6322b7da233ba17064f53531b2949048f979df2ddb4516e129dfefa6a324e2b92886ce81e2e472100000000000003e80000000100000000000003e80000000000000000000000000000000000000000000000000000000000000000000000006933d150000000011999dd776a6b047f98bf3bd3e3ce484c2312cf77e25c0b99cf0a41ed3d6910a3258b954d5765d67656f986839622f7ae02dce139998c9223a098d333f979c2d3",
+        "01b734939e8066412ca6322b7da233ba17064f53531b2949048f979df2ddb4516e129dfefa6a324e2b92886ce81e2e472100000000000007d0000000020000000000000bb885264fcbc3b19907e1e7458d6b01eac88a5307c55efdbf2d90bd67c5c613856d000000006933d1500000000198f786e2df3df344becbbe591f873ca41bc8b2be28b17caee8366f8eca69ff5a749f0f7c56c769d14cc613ac1db5e943c54a2d84f658c615a1cb06359d170c4a"
+      ],
+      "expected": [
+        {
+          "kind": "tx_id_reuse",
+          "payer_id": "064f5353-1b29-4904-8f97-9df2ddb4516e",
+          "seq": 1,
+          "evidence": [
+            "85264fcbc3b19907e1e7458d6b01eac88a5307c55efdbf2d90bd67c5c613856d",
+            "b5fa5e7591ee11aa76b1c7d1b5cefa2e3de49fb5bc69988bc41a19fe5aa28f1c"
+          ]
+        }
+      ]
     },
     {
       "name": "double_spend",

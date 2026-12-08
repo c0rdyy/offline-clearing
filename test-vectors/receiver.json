@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "description": "Проверки получателя B (п. 4.2). journal — ранее принятые транзакции (raw hex), из них берутся tx_id и последняя транзакция каждого плательщика. Проверки выполняются по порядку 1–9; expected.check — номер первой несработавшей.",
+  "description": "Проверки получателя B (п. 4.2). journal — ранее принятые транзакции (raw hex), из них берутся tx_id и последняя транзакция каждого плательщика. Проверки выполняются по порядку 1–9; expected.check — номер первой несработавшей. Проверка 9 без предыдущих платежей плательщика: при seq = 1 prev_hash нулевой и cumulative = amount, при seq > 1 cumulative ≥ amount + seq − 1. После предыдущего платежа: соседний номер точно продолжает его, через пропуск cumulative ≥ last.cumulative + amount + (seq − last.seq − 1).",
   "node_public_key": "04f7aca2fa34d76c43ad441457d34184058a163a08cfa03a9bd421f20ad2f540f5c48c9e7672996697dd5f9ca0f5a056f4657a225cd7861965e6a11b895773140e",
   "own_id": "129dfefa-6a32-4e2b-9288-6ce81e2e4721",
   "clock_skew": 600,
@@ -235,6 +235,42 @@
         "01b734939e8066412ca6322b7da233ba17064f53531b2949048f979df2ddb4516e129dfefa6a324e2b92886ce81e2e472100000000000003e80000000100000000000003e80000000000000000000000000000000000000000000000000000000000000000000000006933d150000000011999dd776a6b047f98bf3bd3e3ce484c2312cf77e25c0b99cf0a41ed3d6910a3258b954d5765d67656f986839622f7ae02dce139998c9223a098d333f979c2d3"
       ],
       "qr": "AgFaX10jLRJNKZWUMm4NnX-5Bk9TUxspSQSPl53y3bRRbhKd_vpqMk4rkohs6B4uRyEAAAAAAAAH0AAAAAIAAAAAAAAH0IUmT8vDsZkH4edFjWsB6siKUwfFXv2_LZC9Z8XGE4VtAAAAAGkz0VAAAAABLjhjvifXjIqY1Fg9a_4C7Mz6P58-W5N11TRpGcIJOv4JksINmqQD3k6dwBOnXg2jHxEqmDKTgFCwU7hFP_gAlQEAAAABBk9TUxspSQSPl53y3bRRbgTZ0RBTOGTSj7zz3rTweA5hkG3UESKngDcNs8mT1iUGC6K_ayVzD4WX-A1I13wbsC-QOpq3ZrEWJSIfonBwXrZkAAAAAAABhqAAAAAAaTPDQAAAAABpPP3Ad1JtMpipqccudAku684XnrXJSzAxusrCiD_Q41_FqP5JUCkeXsMF703djOKtElfPcd--VPvnBrKyrVtR4FHjrQ",
+      "expected": {
+        "result": "reject",
+        "check": 9,
+        "code": "chain_mismatch"
+      }
+    },
+    {
+      "name": "9_first_seen_seq1_cumulative_mismatch",
+      "now": 1765007200,
+      "journal": [],
+      "qr": "AgG3NJOegGZBLKYyK32iM7oXBk9TUxspSQSPl53y3bRRbhKd_vpqMk4rkohs6B4uRyEAAAAAAAAD6AAAAAEAAAAAAAAF3AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGkz0VAAAAABZ4yQKqSquNcM1-IcOVvdxmO64XoR-J6ypWoCUaRaPnEwhNGlzrIKxMea4Z0EnDfeyN-IRozV5N8UHYVFqEjZsgEAAAABBk9TUxspSQSPl53y3bRRbgTZ0RBTOGTSj7zz3rTweA5hkG3UESKngDcNs8mT1iUGC6K_ayVzD4WX-A1I13wbsC-QOpq3ZrEWJSIfonBwXrZkAAAAAAABhqAAAAAAaTPDQAAAAABpPP3Ad1JtMpipqccudAku684XnrXJSzAxusrCiD_Q41_FqP5JUCkeXsMF703djOKtElfPcd--VPvnBrKyrVtR4FHjrQ",
+      "expected": {
+        "result": "reject",
+        "check": 9,
+        "code": "chain_mismatch"
+      }
+    },
+    {
+      "name": "9_first_seen_cumulative_too_small",
+      "now": 1765007200,
+      "journal": [],
+      "qr": "AgFs4j9mKHZO1rnR6nSXwG9hBk9TUxspSQSPl53y3bRRbhKd_vpqMk4rkohs6B4uRyEAAAAAAAACvAAAAAQAAAAAAAACvLcbtHOI_LgZzFq6w2K6DXHm_DR4013fCZQzUFuBaiZfAAAAAGkz0VAAAAAByOGZPaya0RRUm0frU_HYGZzRz2Zu6wVVbxNQt6hE8fRwto5FaAl2j8kgIkczpg3AgYGZtb5-axFhvE2jsz4k2gEAAAABBk9TUxspSQSPl53y3bRRbgTZ0RBTOGTSj7zz3rTweA5hkG3UESKngDcNs8mT1iUGC6K_ayVzD4WX-A1I13wbsC-QOpq3ZrEWJSIfonBwXrZkAAAAAAABhqAAAAAAaTPDQAAAAABpPP3Ad1JtMpipqccudAku684XnrXJSzAxusrCiD_Q41_FqP5JUCkeXsMF703djOKtElfPcd--VPvnBrKyrVtR4FHjrQ",
+      "expected": {
+        "result": "reject",
+        "check": 9,
+        "code": "chain_mismatch"
+      }
+    },
+    {
+      "name": "9_cumulative_not_grown_over_gap",
+      "now": 1765007200,
+      "journal": [
+        "01b734939e8066412ca6322b7da233ba17064f53531b2949048f979df2ddb4516e129dfefa6a324e2b92886ce81e2e472100000000000003e80000000100000000000003e80000000000000000000000000000000000000000000000000000000000000000000000006933d150000000011999dd776a6b047f98bf3bd3e3ce484c2312cf77e25c0b99cf0a41ed3d6910a3258b954d5765d67656f986839622f7ae02dce139998c9223a098d333f979c2d3",
+        "015a5f5d232d124d299594326e0d9d7fb9064f53531b2949048f979df2ddb4516e129dfefa6a324e2b92886ce81e2e472100000000000007d0000000020000000000000bb885264fcbc3b19907e1e7458d6b01eac88a5307c55efdbf2d90bd67c5c613856d000000006933d15000000001156d0d216dcefe6030c007b679734ccabbac6c3b61e9027a42be248cb29e62587c19b55d45ce52a8d4c7e7b8b29e1e5a2ec0ba255f106be83d7ec6498142c5f8"
+      ],
+      "qr": "AgFs4j9mKHZO1rnR6nSXwG9hBk9TUxspSQSPl53y3bRRbhKd_vpqMk4rkohs6B4uRyEAAAAAAAACvAAAAAQAAAAAAAAOdLcbtHOI_LgZzFq6w2K6DXHm_DR4013fCZQzUFuBaiZfAAAAAGkz0VAAAAABNtKalm7Spr92N7domz84uUrmpqlXSau5hNoqdqPuDPZVDM96zMs8Lm_4NV35QdbN6VUydLHBPDk7A4Rwg-49QwEAAAABBk9TUxspSQSPl53y3bRRbgTZ0RBTOGTSj7zz3rTweA5hkG3UESKngDcNs8mT1iUGC6K_ayVzD4WX-A1I13wbsC-QOpq3ZrEWJSIfonBwXrZkAAAAAAABhqAAAAAAaTPDQAAAAABpPP3Ad1JtMpipqccudAku684XnrXJSzAxusrCiD_Q41_FqP5JUCkeXsMF703djOKtElfPcd--VPvnBrKyrVtR4FHjrQ",
       "expected": {
         "result": "reject",
         "check": 9,

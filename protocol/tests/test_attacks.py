@@ -93,6 +93,37 @@ def test_attack1_double_spend_to_different_payees(world):
     assert all(crypto.verify(a.cert.public_key, t.body(), t.signature) for t in v.evidence)
 
 
+def test_attack1_double_spend_by_skipping_seq(world):
+    """Плательщик не повторяет номер, а пропускает его и не учитывает прошлый платеж в cumulative."""
+    a = world.participant("A", spend_cap=10_000)
+    b, c = world.participant("B"), world.participant("C")
+    dev_b, dev_c = Device(world, b), Device(world, c)
+
+    t1 = a.pay(b, 10_000)
+    a.sent.clear()
+    fresh = a.pay(c, 10_000)  # лимит снова полон
+    t3 = Transaction(**{**fresh.__dict__, "seq": 3, "prev_hash": t1.tx_hash})
+    t3 = t3.with_signature(crypto.sign(a.key, t3.body()))
+
+    dev_b.accept(qr(t1, a.cert))
+    # Получатель C видит плательщика впервые: cumulative = amount при seq 3 невозможно.
+    with pytest.raises(Rejected) as exc:
+        dev_c.accept(qr(t3, a.cert))
+    assert exc.value.code == "chain_mismatch"
+
+    # Хитрее: cumulative чуть больше amount. Без сети C это не отличит от честного
+    # платежа, но при синхронизации обеих сторон узел видит, что через пропуск
+    # накопленная сумма не выросла на 10 000 из t1.
+    t3 = Transaction(**{**t3.__dict__, "amount": 9_998, "cumulative": 10_000})
+    t3 = t3.with_signature(crypto.sign(a.key, t3.body()))
+    dev_c.accept(qr(t3, a.cert))
+    _, violations, _ = node_sync(world, dev_c.entries)
+    assert violations == []  # t1 еще не пришел, пропуск сам по себе не нарушение
+    _, violations, _ = node_sync(world, dev_b.entries, dev_c.entries)
+    [v] = violations
+    assert (v.kind, v.seq) == (CHAIN_BREAK, 3) and set(v.evidence) == {t1, t3}
+
+
 # 2 ------------------------------------------------------------------------
 @pytest.mark.parametrize("field,value", [("amount", 1_000_000), ("payee_id", "C")])
 def test_attack2_change_amount_or_payee(world, field, value):

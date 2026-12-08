@@ -109,11 +109,15 @@ def verify_incoming(
         raise Rejected(8, "duplicate", "Этот платеж уже принят")
 
     # 9. Порядок номеров от этого плательщика.
+    #    Без предыдущих платежей номер и накопленная сумма должны быть правдоподобны.
     last = journal.last_by_payer.get(tx.payer_id)
-    if last is not None:
+    if last is None:
+        if not plausible_start(tx):
+            raise Rejected(9, "chain_mismatch", "Платеж не продолжает предыдущие платежи плательщика")
+    else:
         if tx.seq <= last.seq:
             raise Rejected(9, "sequence", "Нарушен порядок платежей плательщика")
-        if tx.seq == last.seq + 1 and not continues(last, tx):
+        if not may_follow(last, tx):
             raise Rejected(9, "chain_mismatch", "Платеж не продолжает предыдущие платежи плательщика")
 
     return code
@@ -136,6 +140,34 @@ def continues(prev: Transaction, nxt: Transaction) -> bool:
         and nxt.prev_hash == prev.tx_hash
         and nxt.cumulative == prev.cumulative + nxt.amount
     )
+
+
+def plausible_start(tx: Transaction) -> bool:
+    """tx может быть самым ранним известным платежом плательщика.
+
+    seq = 1 — первый платеж: prev_hash нулевой, cumulative = amount.
+    seq > 1 — до него было seq − 1 платежей не меньше 1 копейки каждый.
+    """
+    if tx.seq == 1:
+        return tx.prev_hash == ZERO_HASH and tx.cumulative == tx.amount
+    return tx.cumulative >= tx.amount + tx.seq - 1
+
+
+def may_follow(prev: Transaction, nxt: Transaction) -> bool:
+    """nxt может идти после prev в цепочке плательщика (nxt.seq > prev.seq).
+
+    Соседние номера должны точно продолжать друг друга (continues). Через
+    пропуск prev_hash проверить нельзя, но накопленная сумма обязана вырасти
+    хотя бы на amount и на 1 копейку за каждый пропущенный платеж:
+    cumulative_b ≥ cumulative_a + amount_b + (b − a − 1).
+    Иначе плательщик мог бы пропустить номер и не учесть уже сделанные платежи.
+    """
+    if nxt.payer_id != prev.payer_id or nxt.seq <= prev.seq:
+        return False
+    if nxt.seq == prev.seq + 1:
+        return continues(prev, nxt)
+    skipped = nxt.seq - prev.seq - 1
+    return nxt.cumulative >= prev.cumulative + nxt.amount + skipped
 
 
 # =========================================================================
@@ -166,21 +198,28 @@ def check_record(tx_raw: bytes, cert: Certificate, node_public_key: bytes) -> Tr
 
 
 def deduplicate(transactions: Iterable[Transaction]) -> list[Transaction]:
-    """Исключить дубликаты по tx_hash, сохранив порядок первого появления."""
+    """Исключить дубликаты, сохранив порядок первого появления.
+
+    Дубликат — запись с тем же телом (без подписи): повторно подписанное
+    тело — та же транзакция, и в клиринг она идет один раз. Исключать
+    дубликаты по tx_id нельзя: нарушитель может дать один tx_id двум разным
+    платежам, и тогда один из них пропал бы вместе с доказательством.
+    """
     seen: dict[bytes, Transaction] = {}
     for tx in transactions:
-        seen.setdefault(tx.tx_hash, tx)
+        seen.setdefault(tx.body(), tx)
     return list(seen.values())
 
 
 DOUBLE_SPEND = "double_spend"
 CHAIN_BREAK = "chain_break"
 CAP_EXCEEDED = "cap_exceeded"
+TX_ID_REUSE = "tx_id_reuse"
 
 
 @dataclass(frozen=True)
 class Violation:
-    kind: str  # double_spend, chain_break, cap_exceeded
+    kind: str  # double_spend, chain_break, cap_exceeded, tx_id_reuse
     payer_id: uuid.UUID
     seq: int
     evidence: tuple[Transaction, ...]  # подписанные транзакции — доказательство
@@ -193,37 +232,50 @@ def detect_violations(
     """Найти нарушения среди уже проверенных транзакций (check_record).
 
     transactions — все известные узлу транзакции, от любых отправителей;
-    certificates — сертификаты по номеру. Пропуски номеров нарушением
-    не считаются: недостающие записи могут прийти позже.
+    certificates — сертификаты по номеру, для каждой транзакции обязателен.
+    Пропуск номера сам по себе нарушением не считается: недостающие записи
+    могут прийти позже. Но накопленная сумма через пропуск обязана вырасти
+    (may_follow), иначе это разрыв цепочки.
     """
+    unique = deduplicate(transactions)
     by_seq: dict[tuple[uuid.UUID, int], list[Transaction]] = defaultdict(list)
-    for tx in deduplicate(transactions):
-        group = by_seq[(tx.payer_id, tx.seq)]
-        # Одна и та же подписанная запись (то же тело) не считается второй транзакцией.
-        if all(other.body() != tx.body() for other in group):
-            group.append(tx)
+    by_tx_id: dict[tuple[uuid.UUID, uuid.UUID], list[Transaction]] = defaultdict(list)
+    for tx in unique:
+        if tx.cert_serial not in certificates:
+            raise ValueError(f"нет сертификата {tx.cert_serial} для транзакции {tx.tx_id}")
+        by_seq[(tx.payer_id, tx.seq)].append(tx)
+        by_tx_id[(tx.payer_id, tx.tx_id)].append(tx)
+
+    seqs_by_payer: dict[uuid.UUID, list[int]] = defaultdict(list)
+    for payer, seq in by_seq:
+        seqs_by_payer[payer].append(seq)
 
     violations: list[Violation] = []
-    for (payer, seq), group in sorted(by_seq.items(), key=lambda item: (str(item[0][0]), item[0][1])):
-        if len(group) > 1:
-            violations.append(Violation(DOUBLE_SPEND, payer, seq, tuple(group)))
+    for payer in sorted(seqs_by_payer, key=str):
+        seqs = sorted(seqs_by_payer[payer])
+        for i, seq in enumerate(seqs):
+            group = by_seq[(payer, seq)]
+            if len(group) > 1:
+                violations.append(Violation(DOUBLE_SPEND, payer, seq, tuple(group)))
 
-        for tx in group:
-            cert = certificates.get(tx.cert_serial)
-            if cert is not None and tx.cumulative > cert.spend_cap:
-                violations.append(Violation(CAP_EXCEEDED, payer, seq, (tx,)))
-
-        if seq == 1:
             for tx in group:
-                if tx.prev_hash != ZERO_HASH or tx.cumulative != tx.amount:
-                    violations.append(Violation(CHAIN_BREAK, payer, seq, (tx,)))
-            continue
-        previous = by_seq.get((payer, seq - 1))
-        if not previous:
-            continue
-        for tx in group:
-            if not any(continues(prev, tx) for prev in previous):
-                violations.append(Violation(CHAIN_BREAK, payer, seq, (*previous, tx)))
+                if tx.cumulative > certificates[tx.cert_serial].spend_cap:
+                    violations.append(Violation(CAP_EXCEEDED, payer, seq, (tx,)))
+
+            if i == 0:
+                for tx in group:
+                    if not plausible_start(tx):
+                        violations.append(Violation(CHAIN_BREAK, payer, seq, (tx,)))
+                continue
+            previous = by_seq[(payer, seqs[i - 1])]
+            for tx in group:
+                if not any(may_follow(prev, tx) for prev in previous):
+                    violations.append(Violation(CHAIN_BREAK, payer, seq, (*previous, tx)))
+
+        for (p, tx_id), group in sorted(by_tx_id.items(), key=lambda item: str(item[0][1])):
+            if p == payer and len(group) > 1:
+                group = sorted(group, key=lambda t: t.seq)
+                violations.append(Violation(TX_ID_REUSE, payer, group[0].seq, tuple(group)))
     return violations
 
 

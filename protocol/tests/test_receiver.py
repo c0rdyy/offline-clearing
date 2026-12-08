@@ -165,6 +165,20 @@ def test_check9_gap_is_allowed(setup):
     receive(world, b, journal, TransactionCode(t3, a.cert))
 
 
+def test_check9_gap_requires_cumulative_growth(setup):
+    """Через пропуск номера накопленная сумма должна вырасти хотя бы на amount + 1 за пропуск."""
+    world, a, b, journal = setup
+    t1 = a.pay(b, 5_000)
+    journal.record(t1)
+    # Плательщик пропускает seq 2 и не учитывает первый платеж в cumulative.
+    t3 = resign(t1, a.key, tx_id=uuid.uuid4(), seq=3, prev_hash=t1.tx_hash, cumulative=5_000)
+    expect(9, "chain_mismatch", receive, world, b, journal, TransactionCode(t3, a.cert))
+    # Рост ровно на amount тоже мало: пропущенный seq 2 стоил хотя бы 1 копейку.
+    t3 = resign(t3, a.key, cumulative=10_000)
+    expect(9, "chain_mismatch", receive, world, b, journal, TransactionCode(t3, a.cert))
+    receive(world, b, journal, TransactionCode(resign(t3, a.key, cumulative=10_001), a.cert))
+
+
 def test_journal_record_keeps_highest_seq(setup):
     _, a, b, journal = setup
     t1, t2 = a.pay(b, 1), a.pay(b, 1)
