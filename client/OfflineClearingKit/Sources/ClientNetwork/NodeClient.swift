@@ -81,6 +81,18 @@ struct ErrorBody: Decodable {
     let expectedFrom: Int64?
 }
 
+public struct TopUpResponse: Decodable, Equatable, Sendable {
+    public let certificate: CertificateInfo
+    /// Свободный остаток счета и резерв после пополнения.
+    public let balance: Int64
+    public let reserved: Int64
+}
+
+struct TopUpRequest: Encodable {
+    let participantId: UUID
+    let amount: Int64
+}
+
 struct RegisterRequest: Encodable {
     let registrationCode: String
     let publicKey: Data
@@ -138,6 +150,13 @@ public final class NodeClient {
     /// Одна подпись запроса — одно подтверждение Face ID / Touch ID.
     public func sync(_ request: SyncRequest, signer: TransactionSigner) async throws -> SyncResponse {
         try await sendSigned("sync", body: try encoder.encode(request), signer: signer)
+    }
+
+    /// Пополнение резерва со свободного счета (US-7): новый сертификат с большим пределом.
+    public func topUp(participantId: UUID, amount: Int64, signer: TransactionSigner) async throws -> TopUpResponse {
+        try await sendSigned("reserve/top-up", body: try encoder.encode(TopUpRequest(participantId: participantId,
+                                                                                    amount: amount)),
+                             signer: signer)
     }
 
     /// Получить вызов, подписать тело и отправить запрос.
