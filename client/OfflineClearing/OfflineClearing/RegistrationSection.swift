@@ -72,6 +72,11 @@ struct RegistrationSection: View {
 
     private func registered(_ profile: ParticipantProfile) -> some View {
         Section("Участник") {
+            NavigationLink {
+                ReceiveView(profile: profile)
+            } label: {
+                Label("Получить", systemImage: "qrcode")
+            }
             LabeledContent("Имя", value: profile.name)
             LabeledContent("Короткий код", value: shortCode(profile.participantId))
             Text(profile.participantId.uuidString.lowercased())
