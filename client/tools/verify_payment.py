@@ -7,10 +7,12 @@
 
 Запуск из корня репозитория:
     python3 client/tools/verify_payment.py 'node=04… qr=Ag…'
+или без аргументов: на macOS строка берется из буфера обмена (pbpaste).
 """
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,7 +31,10 @@ def parse(text: str) -> tuple[bytes, str]:
 
 
 def main() -> int:
-    node_public_key, qr = parse(" ".join(sys.argv[1:]) or sys.stdin.read())
+    text = " ".join(sys.argv[1:])
+    if not text and sys.platform == "darwin":
+        text = subprocess.run(["pbpaste"], capture_output=True, text=True).stdout
+    node_public_key, qr = parse(text or sys.stdin.read())
     code = TransactionCode.from_qr(qr)
     tx, cert = code.transaction, code.certificate
     print(f"Открытый ключ участника: {cert.public_key.hex()}")
