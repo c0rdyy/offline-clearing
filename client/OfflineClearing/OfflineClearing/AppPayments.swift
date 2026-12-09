@@ -18,6 +18,10 @@ enum AppJournal {
         Payer(journal: try journal(), certificate: try profile.parsedCertificate(), state: payerState)
     }
 
+    static func receiver(for profile: ParticipantProfile) throws -> Receiver {
+        Receiver(journal: try journal(), ownId: profile.participantId, nodePublicKey: profile.nodePublicKey)
+    }
+
     /// Время устройства в секундах Unix: оплата идет без сети, по часам устройства.
     static var now: Int64 { Int64(Date().timeIntervalSince1970) }
 }
