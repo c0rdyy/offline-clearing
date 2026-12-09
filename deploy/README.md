@@ -8,14 +8,15 @@
 
 ```sh
 cd deploy
-./gen-secrets.sh                 # или ./gen-secrets.sh 192.168.1.10 — адрес Mac для iPhone
+./gen-secrets.sh                 # или с адресами Mac для iPhone, см. «HTTPS на устройствах»
 docker compose up --build -d
 docker compose exec api python -m app.cli create-admin admin   # пароль от 10 символов
 docker compose exec api python -m app.seed                     # тестовые данные (по желанию)
 ```
 
-Веб-интерфейс администратора: <https://localhost/admin/>. Сертификат TLS
-самоподписанный, браузер попросит подтвердить исключение.
+Веб-интерфейс администратора: <https://localhost/admin/>. Сертификат HTTPS
+выдан своим удостоверяющим центром `secrets/ca.crt`; пока он не установлен,
+браузер попросит подтвердить исключение.
 API клиента: `https://<адрес>/api/v1/node`.
 
 ## Секреты (Docker Secrets)
@@ -28,11 +29,37 @@ API клиента: `https://<адрес>/api/v1/node`.
 | `jwt_secret` | api | Подпись сессий администратора |
 | `db_password` | api, postgres | Пароль учетной записи приложения `clearing_app` |
 | `db_owner_password` | migrate, postgres | Пароль владельца схемы `clearing_owner` |
-| `tls.crt`, `tls.key` | nginx | Сертификат HTTPS |
+| `tls.crt`, `tls.key` | nginx | Сертификат HTTPS узла |
+| `ca.crt`, `ca.key` | — | Свой удостоверяющий центр, которым подписан `tls.crt`; `ca.crt` устанавливается на устройства |
 
 Секреты монтируются в `/run/secrets/` и не попадают в образ, код и базу.
 Файлы доступны на чтение пользователям контейнеров, а от других пользователей
 хоста их закрывает папка `secrets` с правами 700.
+
+## HTTPS на устройствах
+
+Приложение обращается к узлу только по HTTPS и проверяет сертификат обычным способом,
+поэтому iPhone и Mac должны доверять удостоверяющему центру `secrets/ca.crt`.
+`gen-secrets.sh` выпускает его один раз, а сертификат узла `tls.crt` подписывает им
+с адресами, по которым к узлу обращаются устройства.
+
+1. **Адреса Mac.** iPhone обращается к Mac по адресу в локальной сети:
+   ```sh
+   ipconfig getifaddr en0             # например 192.168.1.10
+   scutil --get LocalHostName         # например MacBook-Air → MacBook-Air.local
+   rm -f secrets/tls.crt && ./gen-secrets.sh 192.168.1.10 MacBook-Air.local
+   docker compose restart nginx
+   ```
+   Имя `*.local` не меняется при смене сети, IP-адрес может меняться.
+   Если секреты создавались до этапа C4 (без `ca.crt`), скрипт сам выпустит
+   `ca.crt` и новый `tls.crt`; ключ узла и пароли базы не меняются.
+2. **Mac.** Дважды щелкните `secrets/ca.crt` → связка «Вход» → откройте сертификат
+   «offline-clearing local CA» → «Доверие» → «Всегда доверять».
+3. **iPhone.** Передайте `ca.crt` через AirDrop → Настройки → «Профиль загружен» →
+   Установить. Затем Настройки → Основные → Об этом устройстве → Доверие сертификатам →
+   включить «offline-clearing local CA».
+4. Проверка: Safari на iPhone открывает `https://MacBook-Air.local/api/v1/node`
+   без предупреждения. При первом обращении приложение запросит доступ к локальной сети.
 
 ## Учетные записи базы
 
