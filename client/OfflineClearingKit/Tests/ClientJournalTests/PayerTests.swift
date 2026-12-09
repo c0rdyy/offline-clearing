@@ -94,8 +94,13 @@ final class PayerTests: XCTestCase {
         XCTAssertNoThrow(try journal.verifyChain())
     }
 
-    func testPendingIgnoresPaymentUnderOldCertificate() throws {
+    /// Оплата прежней версии приложения, которая сертификат не запоминала: под
+    /// новым сертификатом ее код построить нельзя, она считается завершенной.
+    func testLegacyPendingUnderOldCertificateIsDropped() throws {
         _ = try payer().pay(signer: signer, payee: payee, amount: 1_000, now: now)
+        var legacy = state.load()
+        legacy.certificates = [:]
+        state.save(legacy)
         var renewed = cert!
         renewed.serial = 8
         renewed.signature = ProtocolCrypto.normalizeLowS(try node.sign(try renewed.body()))
@@ -127,6 +132,43 @@ extension PayerTests {
         let tx = try p.pay(signer: signer, payee: payee, amount: 2_000, now: now).transaction
         XCTAssertEqual(tx.seq, 1)
         XCTAssertEqual(tx.prevHash, zeroHash)
+    }
+
+    /// После синхронизации действует новый сертификат, но незавершенная оплата
+    /// показывается с прежним, под которым подписана, и новая оплата не создается.
+    func testPendingSurvivesCertificateRenewal() throws {
+        let payment = try payer().pay(signer: signer, payee: payee, amount: 500, now: now)
+        var renewedCert = Certificate(serial: cert.serial + 1, participantId: cert.participantId,
+                                      publicKey: cert.publicKey, spendCap: cert.spendCap + 10_000,
+                                      validFrom: now, validUntil: now + 7 * 86_400)
+        renewedCert.signature = ProtocolCrypto.normalizeLowS(try node.sign(try renewedCert.body()))
+        let renewed = Payer(journal: journal, certificate: renewedCert, state: state)
+
+        let pending = try XCTUnwrap(renewed.pending())
+        XCTAssertEqual(pending.code, payment.code)
+        XCTAssertEqual(pending.code.certificate.serial, cert.serial)
+        XCTAssertThrowsError(try renewed.pay(signer: signer, payee: payee, amount: 100, now: now + 1)) {
+            XCTAssertEqual(($0 as? PaymentError)?.code, .pendingPayment)
+        }
+        // Получатель принимает код с прежним сертификатом.
+        XCTAssertNoThrow(try verifyIncoming(qr: pending.qr, nodePublicKey: node.publicKey, ownId: payee.payeeId,
+                                            now: now + 5, journal: ReceiverJournal()))
+        // «Готово» закрывает оплату, следующая идет под новым сертификатом.
+        renewed.confirm(pending)
+        XCTAssertNil(try renewed.pending())
+        XCTAssertTrue(state.load().certificates.isEmpty)
+        let next = try renewed.pay(signer: signer, payee: payee, amount: 100, now: now + 10)
+        XCTAssertEqual(next.transaction.seq, 2)
+        XCTAssertEqual(next.code.certificate.serial, renewedCert.serial)
+    }
+
+    /// Состояние прежней версии (без сертификатов) читается без потери подтвержденного номера.
+    func testLegacyPayerStateDecodes() throws {
+        let json = #"{"confirmedSeq":3,"payeeNames":[4,"Кофейня"]}"#
+        let decoded = try JSONDecoder().decode(PayerState.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.confirmedSeq, 3)
+        XCTAssertEqual(decoded.payeeNames[4], "Кофейня")
+        XCTAssertTrue(decoded.certificates.isEmpty)
     }
 }
 

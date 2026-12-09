@@ -10,6 +10,8 @@ import ClientNetwork
 
 struct ContentView: View {
     @State private var profile: ParticipantProfile? = AppProfile.load()
+    /// Сообщение проверки после установки (прежняя регистрация удалена).
+    @State private var installNotice: String? = AppProfile.installCheck
     @State private var summary: AccountSummary?
     @State private var summaryError = ""
     /// Незавершенная оплата при запуске (US-4) и переход к ее коду.
@@ -38,6 +40,12 @@ struct ContentView: View {
             .navigationTitle(profile?.name ?? "Взаиморасчеты")
             .navigationDestination(isPresented: $showPay) {
                 if let profile { PayView(profile: profile) }
+            }
+            .alert("Регистрация", isPresented: Binding(get: { installNotice != nil },
+                                                               set: { if !$0 { installNotice = nil } })) {
+                Button("Понятно", role: .cancel) {}
+            } message: {
+                Text(installNotice ?? "")
             }
             .alert("Незавершенная оплата", isPresented: $askPending, presenting: pending) { _ in
                 Button("Показать код") { showPay = true }

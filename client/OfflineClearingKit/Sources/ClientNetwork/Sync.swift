@@ -78,7 +78,8 @@ public struct ClearingReport: Codable, Equatable, Sendable {
     public let balance: Int64
     public let reserved: Int64
     public let clearedPaid: Int64
-    /// SHA-256 тел транзакций участника, исполненных после известного клиенту сеанса.
+    /// tx_hash (SHA-256 всех 177 байт с подписью) транзакций участника, исполненных
+    /// после известного клиенту сеанса.
     public let clearedTxHashes: [Data]
 }
 

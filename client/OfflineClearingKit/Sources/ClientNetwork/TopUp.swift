@@ -33,7 +33,8 @@ public func topUpReserve(client: NodeClient, profiles: ProfileStore, profile: Pa
     guard cert.participantId == profile.participantId, cert.publicKey == signer.publicKey else {
         throw NodeClientError.invalidResponse("сертификат выдан не этому устройству")
     }
-    guard cert.spendCap >= before.spendCap + amount else {
+    let (expected, overflow) = before.spendCap.addingReportingOverflow(amount)
+    guard !overflow, cert.spendCap >= expected else {
         throw NodeClientError.invalidResponse("предел в сертификате не вырос на сумму пополнения")
     }
     var updated = try profiles.load() ?? profile
