@@ -81,3 +81,13 @@ final class DeviceKeyTests: XCTestCase {
         XCTAssertTrue(ProtocolCrypto.isLowS(Data(base64Encoded: header)!))
     }
 }
+
+final class BenchmarkKeyTests: XCTestCase {
+    /// Ключ для замеров подписывает платежи и не сохраняется в хранилище.
+    func testBenchmarkKeySignsPayments() throws {
+        let key = try DeviceKeyManager.makeBenchmarkKey()
+        XCTAssertEqual(key.kind, DeviceKeyManager.secureEnclaveAvailable ? .secureEnclave : .software)
+        let timings = try ProtocolBenchmark.run(signer: key, iterations: 3)
+        XCTAssertTrue(timings.allSatisfy(\.passed))
+    }
+}

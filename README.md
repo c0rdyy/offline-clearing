@@ -4,9 +4,9 @@
 
 | Папка | Содержимое |
 |---|---|
-| `docs/` | Проектные документы 00–08 и материалы отчета |
+| `docs/` | Проектные документы 00–08, испытания `09_Испытания.md`, материалы отчета `docs/stage-d/` |
 | `protocol/` | Эталонная реализация протокола на Python |
-| `server/` | Узел: FastAPI + PostgreSQL |
+| `server/` | Узел: FastAPI + PostgreSQL; `server/acceptance/` — сценарий, замеры и атаки этапа D по сети |
 | `client/` | Клиент SwiftUI для iOS и macOS (этап C) |
 | `test-vectors/` | Общие тестовые векторы для Python и Swift |
 | `deploy/` | docker-compose, nginx, секреты; инструкция в `deploy/README.md` |

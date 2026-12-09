@@ -175,6 +175,18 @@ public final class DeviceKeyManager {
         }
     }
 
+    /// Временный ключ для замеров (этап D2): в Secure Enclave, если он есть, но без
+    /// .userPresence, чтобы время реакции человека на Face ID не попадало в замер.
+    /// Не сохраняется и для платежей не используется. Без Secure Enclave — программный.
+    public static func makeBenchmarkKey() throws -> DeviceKey {
+        #if canImport(Security) && canImport(CryptoKit)
+        if secureEnclaveAvailable {
+            return .secureEnclave(try SecureEnclave.P256.Signing.PrivateKey())
+        }
+        #endif
+        return .software(P256.Signing.PrivateKey())
+    }
+
     /// Удалить ссылку на ключ. Ключ в Secure Enclave без ссылки недоступен.
     public func delete() throws {
         try store.delete(Self.account)

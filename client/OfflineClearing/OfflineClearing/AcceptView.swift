@@ -98,8 +98,10 @@ struct AcceptView: View {
 
     /// Проверки и запись идут на главном потоке: Face ID не нужен, журнал открыт здесь.
     private func accept(_ text: String) {
+        let started = ContinuousClock.now  // замер D2: проверки п. 4.2 и запись в журнал
         do {
             let payment = try AppJournal.receiver(for: profile).accept(qr: text, now: AppJournal.now)
+            AppTimings.save(AppTimings.seconds(since: started), for: AppTimings.acceptKey)
             outcome = .accepted(payment)
             AppJournal.notifyChanged()
         } catch let rejected as Rejected {

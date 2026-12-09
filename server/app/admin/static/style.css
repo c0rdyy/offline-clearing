@@ -22,6 +22,6 @@ form.inline input { display: inline; width: auto; }
 .notice { background: #e8f5e9; color: #1b5e20; padding: 8px 12px; border-radius: 6px; }
 .code { font: 600 28px/1 ui-monospace, Menlo, monospace; letter-spacing: 4px; }
 .muted { color: #888; }
-.mono { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
 .status-suspended { color: #a00; font-weight: 600; }
 .status-pending { color: #a60; }
