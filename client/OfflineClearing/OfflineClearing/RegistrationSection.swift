@@ -1,5 +1,5 @@
-// Регистрация по коду оператора (US-1, этап C4). Сейчас это раздел временного
-// экрана; на этапе C9 он станет первым экраном приложения до регистрации.
+// Регистрация по коду оператора (US-1, этап C4). До регистрации форма — главный
+// экран; после — сведения об участнике и сброс регистрации в «Служебном».
 import SwiftUI
 import ClearingProtocol
 import ClientCrypto
@@ -72,16 +72,6 @@ struct RegistrationSection: View {
 
     private func registered(_ profile: ParticipantProfile) -> some View {
         Section("Участник") {
-            NavigationLink {
-                PayView(profile: profile)
-            } label: {
-                Label("Оплатить", systemImage: "arrow.up.forward.circle")
-            }
-            NavigationLink {
-                ReceiveView(profile: profile)
-            } label: {
-                Label("Получить", systemImage: "qrcode")
-            }
             LabeledContent("Имя", value: profile.name)
             LabeledContent("Короткий код", value: shortCode(profile.participantId))
             Text(profile.participantId.uuidString.lowercased())
