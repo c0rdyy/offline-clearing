@@ -123,6 +123,13 @@ struct ContentView: View {
             } label: {
                 Label("Синхронизировать", systemImage: "arrow.triangle.2.circlepath")
             }
+            NavigationLink {
+                ProfileView(profile: profile) { updated in
+                    self.profile = updated
+                }
+            } label: {
+                Label("Профиль", systemImage: "person.crop.circle")
+            }
         }
     }
 

@@ -97,5 +97,33 @@ final class NodeSyncTests: XCTestCase {
         XCTAssertEqual(fourth.sentEntries, 1)
         XCTAssertEqual(fourth.stored, 1)
         XCTAssertEqual(fourth.acceptedCount, 4)
+
+        // Пополнение резерва (C11): предел растет на сумму, остаток лимита тоже.
+        let capBefore = try a.profile.parsedCertificate().spendCap
+        let availableBefore = try Payer(journal: a.journal, certificate: try a.profile.parsedCertificate(),
+                                        state: a.payerState).available()
+        let topUp = try await topUpReserve(client: client, profiles: a.profiles, profile: a.profile,
+                                           signer: a.key, amount: 25_000)
+        XCTAssertEqual(topUp.certificate.spendCap, capBefore + 25_000)
+        XCTAssertEqual(try a.profiles.load()?.parsedCertificate(), topUp.certificate)
+        let availableAfter = try Payer(journal: a.journal, certificate: topUp.certificate, state: a.payerState)
+            .available()
+        XCTAssertEqual(availableAfter, availableBefore + 25_000)
+        // Больше свободного остатка: отказ узла, профиль не меняется.
+        do {
+            _ = try await topUpReserve(client: client, profiles: a.profiles, profile: topUp.profile, signer: a.key,
+                                       amount: topUp.balance + 1)
+            XCTFail("пополнение сверх счета принято")
+        } catch let error as NodeClientError {
+            XCTAssertEqual(error.code, "insufficient_funds")
+        }
+        XCTAssertEqual(try a.profiles.load(), topUp.profile)
+        do {
+            _ = try await topUpReserve(client: client, profiles: a.profiles, profile: topUp.profile, signer: a.key,
+                                       amount: 0)
+            XCTFail()
+        } catch {
+            XCTAssertEqual(error as? TopUpError, .invalidAmount)
+        }
     }
 }
