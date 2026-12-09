@@ -151,7 +151,7 @@ struct PayView: View {
         }
         let payer: Payer
         let key: Unchecked<DeviceKey>
-        let last: Transaction?
+        let last: ClearingProtocol.Transaction?
         let now = AppJournal.now
         do {
             payer = try AppJournal.payer(for: profile)
@@ -182,9 +182,12 @@ struct PayView: View {
         // Подпись ждет Face ID / Touch ID, поэтому не на главном потоке; журнал
         // в фоне не трогаем. Запись в журнал — снова на главном, до показа кода.
         Task.detached {
-            let signed: Result<Transaction, Error> = Result {
-                try createPayment(signer: key.value, certificate: certificate, lastTransaction: last,
-                                  payeeId: payee.payeeId, amount: amount, now: now)
+            let signed: Result<ClearingProtocol.Transaction, Error>
+            do {
+                signed = .success(try createPayment(signer: key.value, certificate: certificate, lastTransaction: last,
+                                                    payeeId: payee.payeeId, amount: amount, now: now))
+            } catch {
+                signed = .failure(error)
             }
             await MainActor.run {
                 defer { busy = false }
