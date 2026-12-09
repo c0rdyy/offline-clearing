@@ -16,8 +16,25 @@ public struct PayerState: Codable, Equatable, Sendable {
     public var confirmedSeq: UInt32 = 0
     /// Имена получателей по seq незавершенных оплат (в транзакции имени нет).
     public var payeeNames: [UInt32: String] = [:]
+    /// Сертификаты (174 байта), под которыми подписаны незавершенные оплаты, по seq.
+    /// Узел выдает новый сертификат при каждой синхронизации, а код оплаты должен
+    /// содержать тот сертификат, номер которого указан в транзакции.
+    public var certificates: [UInt32: Data] = [:]
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case participantId, confirmedSeq, payeeNames, certificates
+    }
+
+    /// Состояние, сохраненное прежней версией без certificates, читается без потерь.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        participantId = try c.decodeIfPresent(UUID.self, forKey: .participantId)
+        confirmedSeq = try c.decodeIfPresent(UInt32.self, forKey: .confirmedSeq) ?? 0
+        payeeNames = try c.decodeIfPresent([UInt32: String].self, forKey: .payeeNames) ?? [:]
+        certificates = try c.decodeIfPresent([UInt32: Data].self, forKey: .certificates) ?? [:]
+    }
 }
 
 public protocol PayerStateStore: AnyObject {
@@ -149,6 +166,7 @@ public final class Payer {
         try journal.appendOutgoing(tx, recordedAt: now)
         var current = loadState()
         if let payeeName { current.payeeNames[tx.seq] = payeeName }
+        current.certificates[tx.seq] = try certificate.toBytes()
         state.save(current)
         let code = TransactionCode(transaction: tx, certificate: certificate)
         return OutgoingPayment(code: code, qr: try code.toQR(), payeeName: payeeName)
@@ -159,11 +177,20 @@ public final class Payer {
         guard let tx = try lastOwnTransaction() else { return nil }
         let current = loadState()
         guard tx.seq > current.confirmedSeq else { return nil }
-        guard tx.certSerial == certificate.serial else {
-            // Подписана под прежним сертификатом: показать код уже нельзя.
+        // После синхронизации или пополнения действует уже другой сертификат: код
+        // строится с тем, под которым оплата подписана (его номер указан в транзакции).
+        let signedUnder: Certificate
+        if tx.certSerial == certificate.serial {
+            signedUnder = certificate
+        } else if let saved = current.certificates[tx.seq], let cert = try? Certificate(bytes: saved),
+                  cert.serial == tx.certSerial, cert.participantId == tx.payerId {
+            signedUnder = cert
+        } else {
+            // Оплата подписана версией приложения, которая сертификат не запоминала:
+            // показать ее код нельзя, оплата считается завершенной.
             return nil
         }
-        let code = TransactionCode(transaction: tx, certificate: certificate)
+        let code = TransactionCode(transaction: tx, certificate: signedUnder)
         return OutgoingPayment(code: code, qr: try code.toQR(), payeeName: current.payeeNames[tx.seq])
     }
 
@@ -173,6 +200,7 @@ public final class Payer {
         let seq = payment.transaction.seq
         current.confirmedSeq = max(current.confirmedSeq, seq)
         current.payeeNames = current.payeeNames.filter { $0.key > current.confirmedSeq }
+        current.certificates = current.certificates.filter { $0.key > current.confirmedSeq }
         state.save(current)
     }
 }

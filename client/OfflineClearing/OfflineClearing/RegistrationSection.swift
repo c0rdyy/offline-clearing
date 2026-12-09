@@ -3,12 +3,35 @@
 import SwiftUI
 import ClearingProtocol
 import ClientCrypto
+import ClientJournal
 import ClientNetwork
 
 enum AppProfile {
     static let store = ProfileStore(store: KeychainStore())
 
-    static func load() -> ParticipantProfile? { try? store.load() }
+    static func load() -> ParticipantProfile? {
+        _ = installCheck
+        return try? store.load()
+    }
+
+    /// Один раз при запуске: удалить профиль, оставшийся в Keychain от удаленной
+    /// установки приложения (журнал при удалении пропал). Результат — сообщение
+    /// для главного экрана или nil.
+    static let installCheck: String? = {
+        do {
+            // Журнал не открылся — ничего не удаляем: проверка повторится при следующем запуске.
+            let journalIsEmpty = try AppJournal.journal().lastRecord() == nil
+            let removed = try InstallCheck.run(defaults: .standard, journalIsEmpty: journalIsEmpty,
+                                               profiles: store, keys: AppKeys.manager)
+            return removed
+                ? "Приложение было переустановлено, журнал прежней установки не сохранился. "
+                    + "Чтобы номера платежей не начались заново, прежняя регистрация удалена. "
+                    + "Получите у оператора новый код и зарегистрируйтесь снова."
+                : nil
+        } catch {
+            return "Не удалось проверить регистрацию после установки: \(error)"
+        }
+    }()
 
     static var defaultNodeAddress: String {
         #if os(macOS)
@@ -88,7 +111,8 @@ struct RegistrationSection: View {
                 .confirmationDialog("Удалить профиль и ключ устройства?", isPresented: $confirmReset) {
                     Button("Удалить", role: .destructive, action: reset)
                 } message: {
-                    Text("Участник останется на узле. Для новой регистрации нужен новый код от оператора.")
+                    Text("Участник останется на узле. Для новой регистрации нужен новый код от оператора. "
+                         + "Сброс возможен только после синхронизации всех записей.")
                 }
         }
     }
@@ -121,6 +145,18 @@ struct RegistrationSection: View {
 
     private func reset() {
         do {
+            // Записи прежнего участника после сброса уйдут от имени нового, и узел их
+            // отклонит: входящие платежи и незавершенная оплата пропали бы.
+            let unsynced = try AppJournal.journal().unsyncedCount()
+            if let current = profile, try AppJournal.payer(for: current).pending() != nil {
+                show("Сначала завершите оплату: покажите ее код получателю и нажмите «Готово»", failed: true)
+                return
+            }
+            guard unsynced == 0 else {
+                show("В журнале \(unsynced) несинхронизированных записей. Сначала выполните синхронизацию, "
+                     + "иначе эти платежи не дойдут до узла", failed: true)
+                return
+            }
             try AppProfile.store.delete()
             try AppKeys.manager.delete()
             profile = nil
