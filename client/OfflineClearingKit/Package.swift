@@ -20,6 +20,7 @@ let package = Package(
         .library(name: "ClientCrypto", targets: ["ClientCrypto"]),
         .library(name: "ClientJournal", targets: ["ClientJournal"]),
         .library(name: "ClientNetwork", targets: ["ClientNetwork"]),
+        .library(name: "ClientQR", targets: ["ClientQR"]),
     ],
     dependencies: dependencies,
     targets: [
@@ -27,9 +28,11 @@ let package = Package(
         .target(name: "ClientCrypto", dependencies: ["ClearingProtocol"] + protocolDependencies),
         .target(name: "ClientJournal", dependencies: ["ClearingProtocol"]),
         .target(name: "ClientNetwork", dependencies: ["ClearingProtocol", "ClientCrypto"]),
+        .target(name: "ClientQR", dependencies: ["ClearingProtocol"]),
         .testTarget(name: "ClearingProtocolTests", dependencies: ["ClearingProtocol"]),
         .testTarget(name: "ClientCryptoTests", dependencies: ["ClientCrypto", "ClearingProtocol"]),
         .testTarget(name: "ClientJournalTests", dependencies: ["ClientJournal", "ClearingProtocol"]),
+        .testTarget(name: "ClientQRTests", dependencies: ["ClientQR", "ClearingProtocol"]),
         .testTarget(name: "ClientNetworkTests", dependencies: ["ClientNetwork", "ClientCrypto", "ClearingProtocol"]),
     ]
 )
