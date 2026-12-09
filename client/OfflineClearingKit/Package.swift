@@ -17,10 +17,13 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "ClearingProtocol", targets: ["ClearingProtocol"]),
+        .library(name: "ClientCrypto", targets: ["ClientCrypto"]),
     ],
     dependencies: dependencies,
     targets: [
         .target(name: "ClearingProtocol", dependencies: protocolDependencies),
+        .target(name: "ClientCrypto", dependencies: ["ClearingProtocol"] + protocolDependencies),
         .testTarget(name: "ClearingProtocolTests", dependencies: ["ClearingProtocol"]),
+        .testTarget(name: "ClientCryptoTests", dependencies: ["ClientCrypto", "ClearingProtocol"]),
     ]
 )

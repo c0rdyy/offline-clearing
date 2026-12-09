@@ -4,8 +4,9 @@
 
 | Папка | Содержимое |
 |---|---|
-| `OfflineClearingKit/` | Swift Package с логикой без интерфейса. Сейчас в нем модуль `ClearingProtocol` (C1) |
+| `OfflineClearingKit/` | Swift Package с логикой без интерфейса: `ClearingProtocol` (C1), `ClientCrypto` (C2) |
 | `OfflineClearing/` | Проект Xcode с приложением; пакет подключен как локальная зависимость |
+| `tools/verify_payment.py` | Проверка платежа, подписанного приложением, эталоном на Python |
 
 ## Модуль протокола `ClearingProtocol`
 
@@ -15,9 +16,8 @@
 и подпись запросов к узлу (`nonce ‖ SHA-256(тело)`). Подписи приводятся к малому s
 (`ProtocolCrypto.normalizeLowS`), проверка отклоняет большой s.
 
-Подпись выполняет объект с протоколом `TransactionSigner`. Сейчас есть только
-`SoftwareSigner` (программный ключ для тестов и симулятора); ключ в Secure Enclave
-появится на этапе C2.
+Подпись выполняет объект с протоколом `TransactionSigner`: `SoftwareSigner` в тестах
+или `DeviceKey` из криптомодуля.
 
 Тесты читают общие векторы из `test-vectors/` в корне репозитория (T-3):
 
@@ -26,10 +26,20 @@ cd client/OfflineClearingKit
 swift test
 ```
 
-Ожидается `Executed 12 tests, with 0 failures`. На Mac пакет использует CryptoKit и не
+Ожидается `Executed 16 tests, with 0 failures` (на Mac один тест пропускается: там есть Secure Enclave). На Mac пакет использует CryptoKit и не
 имеет внешних зависимостей. На Linux (без Mac) вместо CryptoKit подключается
 `swift-crypto` с тем же интерфейсом, например:
 `docker run --rm -v "$PWD/..":/repo -w /repo/client/OfflineClearingKit swift:6.0 swift test`.
+
+## Криптомодуль `ClientCrypto`
+
+`DeviceKeyManager` создает ключ участника в Secure Enclave с флагами `.privateKeyUsage`
+и `.userPresence` (каждая подпись требует Face ID, Touch ID или кода) и хранит ссылку
+на него в связке ключей (`KeychainStore`: data protection keychain,
+`WhenUnlockedThisDeviceOnly`). Если Secure Enclave нет (симулятор), создается программный
+ключ, но только когда приложение это разрешает: оно разрешает его лишь в отладочной
+сборке (T-12). `DeviceKey` реализует `TransactionSigner`; подпись Secure Enclave
+нормализуется к малому s в `createPayment`, `RequestSigning` и `signNormalized`.
 
 ## Приложение
 
@@ -39,9 +49,18 @@ swift test
    на свой (например, с вашим именем в конце).
 3. Схема **My Mac** → ⌘R, затем iPhone → ⌘R.
 
-Пока в приложении один временный экран: размеры записей и самопроверка модуля протокола
-(разбор кода из эталона, платеж программным ключом с проверкой получателя, малый s).
-Все три строки должны быть с зелеными галочками.
+Пока в приложении один временный экран: размеры записей, ключ устройства и самопроверка
+модуля протокола. Все три строки самопроверки должны быть с зелеными галочками.
+
+### Проверка ключа устройства (C2)
+
+1. В разделе «Ключ устройства» нажмите «Создать ключ». Вид ключа — Secure Enclave.
+2. «Подписать тестовый платеж», подтвердите Touch ID или Face ID, затем «Копировать».
+3. В корне репозитория: `python3 client/tools/verify_payment.py '<скопированная строка>'`.
+   Ожидается `OK: подпись ключа устройства и платеж прошли все проверки эталона на Python`.
+4. Перезапустите приложение: ключ должен остаться тем же (тот же открытый ключ).
+
+На iPhone строку удобно передать на Mac через универсальный буфер обмена.
 
 Права уже настроены в проекте: Keychain Sharing (дает App ID на Mac, без него Secure
 Enclave и Keychain падают с `-34018`), App Sandbox с камерой и исходящими соединениями,
