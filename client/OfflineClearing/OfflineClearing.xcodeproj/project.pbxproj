@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0C1A00000000000000000010 /* ClearingProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 0C1A00000000000000000011 /* ClearingProtocol */; };
 		0C1A00000000000000000013 /* ClientCrypto in Frameworks */ = {isa = PBXBuildFile; productRef = 0C1A00000000000000000014 /* ClientCrypto */; };
+		0C1A00000000000000000015 /* ClientJournal in Frameworks */ = {isa = PBXBuildFile; productRef = 0C1A00000000000000000016 /* ClientJournal */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +31,7 @@
 			files = (
 				0C1A00000000000000000010 /* ClearingProtocol in Frameworks */,
 				0C1A00000000000000000013 /* ClientCrypto in Frameworks */,
+				0C1A00000000000000000015 /* ClientJournal in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -74,6 +76,7 @@
 			packageProductDependencies = (
 				0C1A00000000000000000011 /* ClearingProtocol */,
 				0C1A00000000000000000014 /* ClientCrypto */,
+				0C1A00000000000000000016 /* ClientJournal */,
 			);
 			productName = OfflineClearing;
 			productReference = 0C1A00000000000000000002 /* OfflineClearing.app */;
@@ -313,6 +316,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0C1A00000000000000000012 /* XCLocalSwiftPackageReference "../OfflineClearingKit" */;
 			productName = ClientCrypto;
+		};
+		0C1A00000000000000000016 /* ClientJournal */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0C1A00000000000000000012 /* XCLocalSwiftPackageReference "../OfflineClearingKit" */;
+			productName = ClientJournal;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

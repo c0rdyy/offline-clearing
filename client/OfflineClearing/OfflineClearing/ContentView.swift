@@ -1,4 +1,4 @@
-// Временный экран этапов C1–C2: модуль протокола и ключ устройства на реальном
+// Временный экран этапов C1–C3: модуль протокола, ключ устройства и журнал на реальном
 // устройстве. Экраны из docs/05_Клиент.md появятся на этапах C4–C11.
 import SwiftUI
 import ClearingProtocol
@@ -16,6 +16,7 @@ struct ContentView: View {
                     LabeledContent("Код транзакции", value: "\(TransactionCode.size) байт")
                 }
                 DeviceKeySection()
+                JournalSection()
                 Section("Самопроверка модуля протокола") {
                     ForEach(results) { result in
                         Label {

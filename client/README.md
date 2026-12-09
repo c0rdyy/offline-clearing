@@ -4,7 +4,7 @@
 
 | Папка | Содержимое |
 |---|---|
-| `OfflineClearingKit/` | Swift Package с логикой без интерфейса: `ClearingProtocol` (C1), `ClientCrypto` (C2) |
+| `OfflineClearingKit/` | Swift Package с логикой без интерфейса: `ClearingProtocol` (C1), `ClientCrypto` (C2), `ClientJournal` (C3) |
 | `OfflineClearing/` | Проект Xcode с приложением; пакет подключен как локальная зависимость |
 | `tools/verify_payment.py` | Проверка платежа, подписанного приложением, эталоном на Python |
 
@@ -26,7 +26,7 @@ cd client/OfflineClearingKit
 swift test
 ```
 
-Ожидается `Executed 16 tests, with 0 failures` (на Mac один тест пропускается: там есть Secure Enclave). На Mac пакет использует CryptoKit и не
+Ожидается `Executed 20 tests, with 0 failures` на Mac (один тест пропускается: там есть Secure Enclave; тест SwiftData на диске есть только на Mac) и 19 тестов на Linux. На Mac пакет использует CryptoKit и не
 имеет внешних зависимостей. На Linux (без Mac) вместо CryptoKit подключается
 `swift-crypto` с тем же интерфейсом, например:
 `docker run --rm -v "$PWD/..":/repo -w /repo/client/OfflineClearingKit swift:6.0 swift test`.
@@ -40,6 +40,16 @@ swift test
 ключ, но только когда приложение это разрешает: оно разрешает его лишь в отладочной
 сборке (T-12). `DeviceKey` реализует `TransactionSigner`; подпись Secure Enclave
 нормализуется к малому s в `createPayment`, `RequestSigning` и `signNormalized`.
+
+## Журнал `ClientJournal`
+
+`Journal` дополняет журнал записями `out` и `in` с цепочкой `entry_hash` (номера с 0),
+сохраняет запись до возврата управления, отклоняет повтор той же транзакции, отдает
+последнюю исходящую транзакцию для `createPayment` и данные для проверок получателя
+(`receiverJournal`), проверяет цепочку и ведет статусы «не синхронизирована»,
+«синхронизирована», «исполнена». `SwiftDataJournalStorage` хранит журнал в SwiftData
+в папке `Application Support/Journal`; на iOS папка и файлы базы получают класс защиты
+`complete` (T-14), на macOS эту роль выполняет FileVault.
 
 ## Приложение
 
