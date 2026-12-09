@@ -1,0 +1,48 @@
+# Клиент SwiftUI (этап C)
+
+Одно приложение для iOS 17+ и macOS 14+ по `docs/05_Клиент.md`.
+
+| Папка | Содержимое |
+|---|---|
+| `OfflineClearingKit/` | Swift Package с логикой без интерфейса. Сейчас в нем модуль `ClearingProtocol` (C1) |
+| `OfflineClearing/` | Проект Xcode с приложением; пакет подключен как локальная зависимость |
+
+## Модуль протокола `ClearingProtocol`
+
+Повторяет эталон `protocol/` на Python: форматы (сертификат 174 байта, транзакция
+177 байт, QR-коды `0x01`/`0x02` в Base64URL без `=`, `entry_hash`, квитанция 130 байт),
+оформление платежа (п. 4.1), 9 проверок получателя (п. 4.2), проверку цепочки журнала
+и подпись запросов к узлу (`nonce ‖ SHA-256(тело)`). Подписи приводятся к малому s
+(`ProtocolCrypto.normalizeLowS`), проверка отклоняет большой s.
+
+Подпись выполняет объект с протоколом `TransactionSigner`. Сейчас есть только
+`SoftwareSigner` (программный ключ для тестов и симулятора); ключ в Secure Enclave
+появится на этапе C2.
+
+Тесты читают общие векторы из `test-vectors/` в корне репозитория (T-3):
+
+```sh
+cd client/OfflineClearingKit
+swift test
+```
+
+Ожидается `Executed 12 tests, with 0 failures`. На Mac пакет использует CryptoKit и не
+имеет внешних зависимостей. На Linux (без Mac) вместо CryptoKit подключается
+`swift-crypto` с тем же интерфейсом, например:
+`docker run --rm -v "$PWD/..":/repo -w /repo/client/OfflineClearingKit swift:6.0 swift test`.
+
+## Приложение
+
+1. Откройте `client/OfflineClearing/OfflineClearing.xcodeproj` (нужен Xcode 16 или новее).
+2. Target **OfflineClearing** → **Signing & Capabilities**: Team — ваша Personal Team.
+   Если Xcode пишет, что Bundle Identifier занят, замените `ru.diplom.OfflineClearing`
+   на свой (например, с вашим именем в конце).
+3. Схема **My Mac** → ⌘R, затем iPhone → ⌘R.
+
+Пока в приложении один временный экран: размеры записей и самопроверка модуля протокола
+(разбор кода из эталона, платеж программным ключом с проверкой получателя, малый s).
+Все три строки должны быть с зелеными галочками.
+
+Права уже настроены в проекте: Keychain Sharing (дает App ID на Mac, без него Secure
+Enclave и Keychain падают с `-34018`), App Sandbox с камерой и исходящими соединениями,
+описания доступа к камере и Face ID. Default Actor Isolation — `nonisolated`, Swift 5.
