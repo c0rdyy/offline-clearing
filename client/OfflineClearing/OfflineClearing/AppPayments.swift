@@ -5,7 +5,16 @@ import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
+extension Notification.Name {
+    /// Журнал изменился (оплата, прием): главный экран пересчитывает сводку.
+    static let journalChanged = Notification.Name("ru.diplom.OfflineClearing.journalChanged")
+}
+
 enum AppJournal {
+    static func notifyChanged() {
+        NotificationCenter.default.post(name: .journalChanged, object: nil)
+    }
+
     static let shared: Result<Journal, Error> = Result {
         Journal(storage: try SwiftDataJournalStorage())
     }
@@ -20,6 +29,15 @@ enum AppJournal {
 
     static func receiver(for profile: ParticipantProfile) throws -> Receiver {
         Receiver(journal: try journal(), ownId: profile.participantId, nodePublicKey: profile.nodePublicKey)
+    }
+
+    /// Время последней синхронизации с узлом; записывает синхронизация (C10).
+    static var lastSyncAt: Int64? {
+        get {
+            let value = UserDefaults.standard.object(forKey: "lastSyncAt") as? NSNumber
+            return value?.int64Value
+        }
+        set { UserDefaults.standard.set(newValue.map { NSNumber(value: $0) }, forKey: "lastSyncAt") }
     }
 
     /// Время устройства в секундах Unix: оплата идет без сети, по часам устройства.

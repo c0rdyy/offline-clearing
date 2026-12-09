@@ -1,13 +1,17 @@
-// Временный экран этапов C1–C7: регистрация, оплата, сканер, ключ устройства, журнал и самопроверка
-// модуля протокола. Экраны из docs/05_Клиент.md появятся на этапах C5–C11.
+// Главный экран (docs/05_Клиент.md, раздел 2; US-5; этап C9). До регистрации —
+// форма регистрации. После — остаток лимита, срок сертификата, время последней
+// синхронизации, число несинхронизированных записей и кнопки «Оплатить»,
+// «Получить», «Журнал», «Синхронизировать». Проверки этапов C1–C6 — в «Служебном».
 import SwiftUI
+import Combine
 import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
 struct ContentView: View {
-    @State private var results: [SelfCheck.Result] = []
     @State private var profile: ParticipantProfile? = AppProfile.load()
+    @State private var summary: AccountSummary?
+    @State private var summaryError = ""
     /// Незавершенная оплата при запуске (US-4) и переход к ее коду.
     @State private var pending: OutgoingPayment?
     @State private var askPending = false
@@ -17,40 +21,21 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
-                RegistrationSection(profile: $profile)
-                Section("Камера") {
-                    NavigationLink {
-                        ScanCheckView()
-                    } label: {
-                        Label("Проверка сканера", systemImage: "qrcode.viewfinder")
-                    }
+                if let profile {
+                    summarySection(profile)
+                    actions(profile)
+                } else {
+                    RegistrationSection(profile: $profile)
                 }
                 Section {
-                    LabeledContent("Версия протокола", value: "\(protocolVersion)")
-                    LabeledContent("Сертификат", value: "\(Certificate.size) байт")
-                    LabeledContent("Транзакция", value: "\(Transaction.size) байт")
-                    LabeledContent("Код транзакции", value: "\(TransactionCode.size) байт")
-                }
-                DeviceKeySection(registered: profile != nil)
-                JournalSection()
-                Section("Самопроверка модуля протокола") {
-                    ForEach(results) { result in
-                        Label {
-                            VStack(alignment: .leading) {
-                                Text(result.title)
-                                if !result.detail.isEmpty {
-                                    Text(result.detail).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        } icon: {
-                            Image(systemName: result.passed ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                                .foregroundStyle(result.passed ? .green : .red)
-                        }
+                    NavigationLink {
+                        ServiceView(profile: $profile)
+                    } label: {
+                        Label("Служебное", systemImage: "wrench.and.screwdriver")
                     }
-                    Button("Проверить еще раз") { results = SelfCheck.run() }
                 }
             }
-            .navigationTitle("Взаиморасчеты")
+            .navigationTitle(profile?.name ?? "Взаиморасчеты")
             .navigationDestination(isPresented: $showPay) {
                 if let profile { PayView(profile: profile) }
             }
@@ -62,10 +47,100 @@ struct ContentView: View {
                      + "\(payment.payeeName ?? payment.payeeShortCode) подписано, но не завершено. "
                      + "Показать тот же QR-код получателю?")
             }
+            .refreshable { reload() }
         }
         .onAppear {
-            results = SelfCheck.run()
+            reload()
             checkPending()
+        }
+        .onChange(of: profile) { reload() }
+        // На macOS при возврате с экрана оплаты onAppear не вызывается снова:
+        // сводку пересчитываем по уведомлению об изменении журнала.
+        .onReceive(NotificationCenter.default.publisher(for: .journalChanged)) { _ in reload() }
+    }
+
+    // MARK: Разделы
+
+    @ViewBuilder
+    private func summarySection(_ profile: ParticipantProfile) -> some View {
+        Section {
+            if let summary {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Можно потратить без сети").font(.subheadline).foregroundStyle(.secondary)
+                    Text(Money.format(summary.available))
+                        .font(.system(size: 40, weight: .bold))
+                        .foregroundStyle(summary.expired ? Color.secondary : Color.primary)
+                    Text("из \(Money.format(summary.spendCap)), потрачено \(Money.format(summary.spent))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+                LabeledContent("Сертификат") {
+                    Text(summary.timeLeftText).foregroundStyle(certificateColor(summary))
+                }
+                LabeledContent("Действует до", value: date(summary.validUntil))
+                LabeledContent("Синхронизация", value: summary.lastSyncAt.map(date) ?? "еще не было")
+                LabeledContent("Не синхронизировано") {
+                    Text("\(summary.unsyncedCount)")
+                        .foregroundStyle(summary.unsyncedCount > 0 ? Color.orange : Color.secondary)
+                }
+                if summary.receivedTotal > 0 {
+                    LabeledContent("Принято", value: Money.format(summary.receivedTotal))
+                }
+                if summary.expired {
+                    Text("Сертификат истек: платить нельзя, нужна синхронизация с узлом")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
+            } else if !summaryError.isEmpty {
+                Label(summaryError, systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func actions(_ profile: ParticipantProfile) -> some View {
+        Section {
+            NavigationLink {
+                PayView(profile: profile)
+            } label: {
+                Label("Оплатить", systemImage: "arrow.up.forward.circle")
+            }
+            .disabled(summary?.expired == true)
+            NavigationLink {
+                ReceiveView(profile: profile)
+            } label: {
+                Label("Получить", systemImage: "qrcode")
+            }
+            NavigationLink {
+                JournalView(profile: profile)
+            } label: {
+                Label("Журнал", systemImage: "list.bullet.rectangle")
+            }
+            Button {
+            } label: {
+                Label("Синхронизировать", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .disabled(true)
+        } footer: {
+            Text("Синхронизация с узлом появится на этапе C10.")
+        }
+    }
+
+    // MARK: Данные
+
+    private func reload() {
+        guard let profile else {
+            summary = nil
+            return
+        }
+        do {
+            summary = try AccountSummary.make(journal: try AppJournal.journal(),
+                                              certificate: try profile.parsedCertificate(),
+                                              lastSyncAt: AppJournal.lastSyncAt, now: AppJournal.now)
+            summaryError = ""
+        } catch {
+            summary = nil
+            summaryError = "\(error)"
         }
     }
 
@@ -76,6 +151,15 @@ struct ContentView: View {
         guard let profile, let payment = try? AppJournal.payer(for: profile).pending() else { return }
         pending = payment
         askPending = true
+    }
+
+    private func certificateColor(_ summary: AccountSummary) -> Color {
+        if summary.expired { return .red }
+        return summary.secondsLeft < 86_400 ? .orange : .secondary
+    }
+
+    private func date(_ seconds: Int64) -> String {
+        Date(timeIntervalSince1970: TimeInterval(seconds)).formatted(date: .abbreviated, time: .shortened)
     }
 }
 
