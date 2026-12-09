@@ -5,7 +5,16 @@ import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
+extension Notification.Name {
+    /// Журнал изменился (оплата, прием): главный экран пересчитывает сводку.
+    static let journalChanged = Notification.Name("ru.diplom.OfflineClearing.journalChanged")
+}
+
 enum AppJournal {
+    static func notifyChanged() {
+        NotificationCenter.default.post(name: .journalChanged, object: nil)
+    }
+
     static let shared: Result<Journal, Error> = Result {
         Journal(storage: try SwiftDataJournalStorage())
     }

@@ -3,6 +3,7 @@
 // синхронизации, число несинхронизированных записей и кнопки «Оплатить»,
 // «Получить», «Журнал», «Синхронизировать». Проверки этапов C1–C6 — в «Служебном».
 import SwiftUI
+import Combine
 import ClearingProtocol
 import ClientJournal
 import ClientNetwork
@@ -53,6 +54,9 @@ struct ContentView: View {
             checkPending()
         }
         .onChange(of: profile) { reload() }
+        // На macOS при возврате с экрана оплаты onAppear не вызывается снова:
+        // сводку пересчитываем по уведомлению об изменении журнала.
+        .onReceive(NotificationCenter.default.publisher(for: .journalChanged)) { _ in reload() }
     }
 
     // MARK: Разделы

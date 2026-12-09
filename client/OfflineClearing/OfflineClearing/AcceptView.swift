@@ -101,6 +101,7 @@ struct AcceptView: View {
         do {
             let payment = try AppJournal.receiver(for: profile).accept(qr: text, now: AppJournal.now)
             outcome = .accepted(payment)
+            AppJournal.notifyChanged()
         } catch let rejected as Rejected {
             outcome = .rejected(rejected.message, check: rejected.check)
         } catch {

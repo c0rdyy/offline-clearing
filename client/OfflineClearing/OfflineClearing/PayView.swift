@@ -195,6 +195,7 @@ struct PayView: View {
                     let tx = try signed.get()
                     let payment = try box.value.record(tx, payeeName: payee.name, now: now)
                     available = try? box.value.available()
+                    AppJournal.notifyChanged()
                     show(.code(payment))
                 } catch let error as PaymentError {
                     message = error.message
@@ -207,6 +208,7 @@ struct PayView: View {
 
     private func finish(_ payment: OutgoingPayment) {
         if let payer = try? AppJournal.payer(for: profile) { payer.confirm(payment) }
+        AppJournal.notifyChanged()
         dismiss()
     }
 }
