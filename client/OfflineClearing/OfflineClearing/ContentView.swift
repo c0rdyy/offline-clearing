@@ -1,4 +1,4 @@
-// Временный экран этапов C1–C4: регистрация, ключ устройства, журнал и самопроверка
+// Временный экран этапов C1–C6: регистрация, сканер, ключ устройства, журнал и самопроверка
 // модуля протокола. Экраны из docs/05_Клиент.md появятся на этапах C5–C11.
 import SwiftUI
 import ClearingProtocol
@@ -12,6 +12,13 @@ struct ContentView: View {
         NavigationStack {
             List {
                 RegistrationSection(profile: $profile)
+                Section("Камера") {
+                    NavigationLink {
+                        ScanCheckView()
+                    } label: {
+                        Label("Проверка сканера", systemImage: "qrcode.viewfinder")
+                    }
+                }
                 Section {
                     LabeledContent("Версия протокола", value: "\(protocolVersion)")
                     LabeledContent("Сертификат", value: "\(Certificate.size) байт")
