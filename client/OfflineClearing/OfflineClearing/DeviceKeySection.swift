@@ -47,6 +47,8 @@ enum AppKeys {
 }
 
 struct DeviceKeySection: View {
+    /// Ключ зарегистрированного участника удаляется только вместе с регистрацией.
+    var registered = false
     @State private var key: DeviceKey?
     @State private var status = ""
     @State private var output = ""
@@ -81,10 +83,12 @@ struct DeviceKeySection: View {
                     }
                 }
                 .disabled(busy)
-                Button("Удалить ключ", role: .destructive) {
-                    run { try AppKeys.manager.delete(); return ("Ключ удален", "") }
+                if !registered {
+                    Button("Удалить ключ", role: .destructive) {
+                        run { try AppKeys.manager.delete(); return ("Ключ удален", "") }
+                    }
+                    .disabled(busy)
                 }
-                .disabled(busy)
             }
 
             if !output.isEmpty {
@@ -96,6 +100,7 @@ struct DeviceKeySection: View {
             }
         }
         .onAppear { reload() }
+        .onChange(of: registered) { reload() }
     }
 
     private func reload() {

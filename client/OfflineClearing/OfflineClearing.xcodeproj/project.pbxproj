@@ -10,6 +10,7 @@
 		0C1A00000000000000000010 /* ClearingProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 0C1A00000000000000000011 /* ClearingProtocol */; };
 		0C1A00000000000000000013 /* ClientCrypto in Frameworks */ = {isa = PBXBuildFile; productRef = 0C1A00000000000000000014 /* ClientCrypto */; };
 		0C1A00000000000000000015 /* ClientJournal in Frameworks */ = {isa = PBXBuildFile; productRef = 0C1A00000000000000000016 /* ClientJournal */; };
+		0C1A00000000000000000017 /* ClientNetwork in Frameworks */ = {isa = PBXBuildFile; productRef = 0C1A00000000000000000018 /* ClientNetwork */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -32,6 +33,7 @@
 				0C1A00000000000000000010 /* ClearingProtocol in Frameworks */,
 				0C1A00000000000000000013 /* ClientCrypto in Frameworks */,
 				0C1A00000000000000000015 /* ClientJournal in Frameworks */,
+				0C1A00000000000000000017 /* ClientNetwork in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -77,6 +79,7 @@
 				0C1A00000000000000000011 /* ClearingProtocol */,
 				0C1A00000000000000000014 /* ClientCrypto */,
 				0C1A00000000000000000016 /* ClientJournal */,
+				0C1A00000000000000000018 /* ClientNetwork */,
 			);
 			productName = OfflineClearing;
 			productReference = 0C1A00000000000000000002 /* OfflineClearing.app */;
@@ -158,6 +161,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Сканирование QR-кодов платежей";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Подтверждение подписи платежа";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Связь с узлом клиринга в локальной сети";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -202,6 +206,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Сканирование QR-кодов платежей";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Подтверждение подписи платежа";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Связь с узлом клиринга в локальной сети";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -321,6 +326,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0C1A00000000000000000012 /* XCLocalSwiftPackageReference "../OfflineClearingKit" */;
 			productName = ClientJournal;
+		};
+		0C1A00000000000000000018 /* ClientNetwork */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0C1A00000000000000000012 /* XCLocalSwiftPackageReference "../OfflineClearingKit" */;
+			productName = ClientNetwork;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

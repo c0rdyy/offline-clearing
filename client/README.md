@@ -4,7 +4,7 @@
 
 | Папка | Содержимое |
 |---|---|
-| `OfflineClearingKit/` | Swift Package с логикой без интерфейса: `ClearingProtocol` (C1), `ClientCrypto` (C2), `ClientJournal` (C3) |
+| `OfflineClearingKit/` | Swift Package с логикой без интерфейса: `ClearingProtocol` (C1), `ClientCrypto` (C2), `ClientJournal` (C3), `ClientNetwork` (C4) |
 | `OfflineClearing/` | Проект Xcode с приложением; пакет подключен как локальная зависимость |
 | `tools/verify_payment.py` | Проверка платежа, подписанного приложением, эталоном на Python |
 
@@ -26,7 +26,13 @@ cd client/OfflineClearingKit
 swift test
 ```
 
-Ожидается `Executed 20 tests, with 0 failures` на Mac (один тест пропускается: там есть Secure Enclave; тест SwiftData на диске есть только на Mac) и 19 тестов на Linux. На Mac пакет использует CryptoKit и не
+Ожидается `with 0 failures`. Часть тестов пропускается: на Mac есть Secure Enclave,
+а тестам с узлом нужен его адрес и коды регистрации (две штуки, созданные в веб-интерфейсе
+администратора):
+
+```sh
+OC_NODE_URL=http://127.0.0.1:8000 OC_REG_CODES=ABCD2345,EFGH6789 swift test
+``` На Mac пакет использует CryptoKit и не
 имеет внешних зависимостей. На Linux (без Mac) вместо CryptoKit подключается
 `swift-crypto` с тем же интерфейсом, например:
 `docker run --rm -v "$PWD/..":/repo -w /repo/client/OfflineClearingKit swift:6.0 swift test`.
@@ -51,6 +57,17 @@ swift test
 в папке `Application Support/Journal`; на iOS папка и файлы базы получают класс защиты
 `complete` (T-14), на macOS эту роль выполняет FileVault.
 
+## Сеть и регистрация `ClientNetwork`
+
+`NodeClient` обращается к REST API узла: `GET /node`, `POST /challenges` и подписанные
+запросы (заголовки `X-Challenge-Id` и `X-Signature`, подпись над
+`nonce ‖ SHA-256(тело)`). `registerParticipant` проверяет ввод, получает открытый ключ
+узла, создает ключ устройства (или берет созданный при прошлой попытке), регистрируется
+по коду, проверяет сертификат (подпись узла, свой ключ, свой идентификатор) и сохраняет
+профиль (`ProfileStore`: идентификатор, имя, сертификат, ключ узла) в Keychain.
+Устройство должно доверять сертификату HTTPS узла: см. «HTTPS на устройствах»
+в `deploy/README.md`.
+
 ## Приложение
 
 1. Откройте `client/OfflineClearing/OfflineClearing.xcodeproj` (нужен Xcode 16 или новее).
@@ -61,6 +78,15 @@ swift test
 
 Пока в приложении один временный экран: размеры записей, ключ устройства и самопроверка
 модуля протокола. Все три строки самопроверки должны быть с зелеными галочками.
+
+### Проверка регистрации (C4)
+
+1. Узел запущен (`deploy/README.md`), `ca.crt` установлен на Mac и iPhone.
+2. В веб-интерфейсе администратора создайте двух участников со счетом и возьмите их коды.
+3. На Mac: раздел «Регистрация», адрес `localhost`, имя, код, резерв → «Зарегистрироваться»,
+   подтвердите Touch ID. Появится раздел «Участник» с пределом, равным резерву.
+4. На iPhone то же с адресом `MacBook-Air.local` (или IP Mac) и вторым кодом.
+5. В веб-интерфейсе оба участника активны, резерв списан со счета.
 
 ### Проверка ключа устройства (C2)
 
