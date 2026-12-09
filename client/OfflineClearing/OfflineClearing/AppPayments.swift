@@ -1,0 +1,23 @@
+// Общие журнал и плательщик приложения (этап C7). Один журнал на все экраны:
+// SwiftData-хранилище открывается один раз и используется с главного потока.
+import Foundation
+import ClearingProtocol
+import ClientJournal
+import ClientNetwork
+
+enum AppJournal {
+    static let shared: Result<Journal, Error> = Result {
+        Journal(storage: try SwiftDataJournalStorage())
+    }
+
+    static func journal() throws -> Journal { try shared.get() }
+
+    static let payerState = UserDefaultsPayerStateStore()
+
+    static func payer(for profile: ParticipantProfile) throws -> Payer {
+        Payer(journal: try journal(), certificate: try profile.parsedCertificate(), state: payerState)
+    }
+
+    /// Время устройства в секундах Unix: оплата идет без сети, по часам устройства.
+    static var now: Int64 { Int64(Date().timeIntervalSince1970) }
+}

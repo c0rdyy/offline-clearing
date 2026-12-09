@@ -21,7 +21,7 @@ struct JournalSection: View {
 
     private func check() {
         do {
-            let journal = Journal(storage: try SwiftDataJournalStorage())
+            let journal = try AppJournal.journal()
             let count = try journal.records().count
             try journal.verifyChain()
             summary = "Записей: \(count), цепочка entry_hash верна, не синхронизировано: \(try journal.unsyncedCount())"

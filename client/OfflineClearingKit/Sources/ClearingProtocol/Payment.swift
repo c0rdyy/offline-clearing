@@ -45,12 +45,14 @@ public struct PaymentError: Error, Equatable {
         case certificateNotYetValid = "certificate_not_yet_valid"
         case certificateExpired = "certificate_expired"
         case limitExceeded = "limit_exceeded"
+        case selfPayment = "self_payment"
+        case pendingPayment = "pending_payment"
     }
 
     public let code: Code
     public let message: String
 
-    init(_ code: Code, _ message: String) {
+    public init(_ code: Code, _ message: String) {
         self.code = code
         self.message = message
     }

@@ -73,6 +73,11 @@ struct RegistrationSection: View {
     private func registered(_ profile: ParticipantProfile) -> some View {
         Section("Участник") {
             NavigationLink {
+                PayView(profile: profile)
+            } label: {
+                Label("Оплатить", systemImage: "arrow.up.forward.circle")
+            }
+            NavigationLink {
                 ReceiveView(profile: profile)
             } label: {
                 Label("Получить", systemImage: "qrcode")
