@@ -41,3 +41,37 @@ final class QRCodeTests: XCTestCase {
     }
     #endif
 }
+
+final class QRScanFilterTests: XCTestCase {
+    private let payeeId = UUID(uuidString: "129dfefa-6a32-4e2b-9288-6ce81e2e4721")!
+
+    func testAcceptsExpectedKind() throws {
+        let payee = try QRContent.payee(id: payeeId, name: "Кофейня")
+        var filter = QRScanFilter(expected: [.payee])
+        guard case let .accepted(scanned, text) = filter.check(["https://example.com", payee]) else {
+            return XCTFail("код получателя не принят")
+        }
+        XCTAssertEqual(text, payee)
+        XCTAssertEqual(scanned.kind, .payee)
+        guard case let .payee(code) = scanned else { return XCTFail() }
+        XCTAssertEqual(code.payeeId, payeeId)
+    }
+
+    func testRejectsWrongKindOnce() throws {
+        let payee = try QRContent.payee(id: payeeId, name: "Кофейня")
+        var filter = QRScanFilter(expected: [.transaction])
+        XCTAssertEqual(filter.check([payee]), .rejected("Это код получателя, а нужен код платежа"))
+        // Тот же код на следующих кадрах не дает новых подсказок.
+        XCTAssertEqual(filter.check([payee]), .ignored)
+        XCTAssertEqual(filter.check([]), .ignored)
+        filter.reset()
+        XCTAssertEqual(filter.check([payee]), .rejected("Это код получателя, а нужен код платежа"))
+    }
+
+    func testRejectsForeignCodes() {
+        var filter = QRScanFilter()
+        XCTAssertEqual(filter.check(["https://example.com"]), .rejected("Это не код программы взаиморасчетов"))
+        XCTAssertEqual(filter.check(["AAAA"]), .rejected("Это не код программы взаиморасчетов"))
+        XCTAssertEqual(filter.check(["AAAA"]), .ignored)
+    }
+}

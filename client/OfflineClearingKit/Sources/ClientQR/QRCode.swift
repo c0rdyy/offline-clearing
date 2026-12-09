@@ -1,6 +1,6 @@
 // Генерация QR-кодов (CoreImage) и чтение QR-кода с готовой картинки (T-13, этап C5).
 // Содержимое кода — текст Base64URL без '=' из ClearingProtocol (PayeeCode, TransactionCode).
-// Камера и распознавание в реальном времени (AVFoundation + Vision) — этап C6.
+// Камера и распознавание в реальном времени (AVFoundation + Vision) — QRScanner.swift, этап C6.
 import Foundation
 import ClearingProtocol
 #if canImport(CoreImage)
@@ -15,6 +15,12 @@ public enum QRCorrection: String, Sendable {
     case low = "L"
 }
 
+/// Вид кода программы по первому байту (docs/02_Протокол.md, раздел 6).
+public enum QRKind: Hashable, Sendable {
+    case payee
+    case transaction
+}
+
 public enum QRContent {
     /// Текст QR-кода получателя: тип 0x01 ‖ payee_id ‖ имя, Base64URL.
     public static func payee(id: UUID, name: String) throws -> String {
@@ -25,6 +31,13 @@ public enum QRContent {
     public enum Scanned: Equatable {
         case payee(PayeeCode)
         case transaction(TransactionCode)
+
+        public var kind: QRKind {
+            switch self {
+            case .payee: return .payee
+            case .transaction: return .transaction
+            }
+        }
     }
 
     /// Вид кода определяется первым байтом (0x01 получатель, 0x02 транзакция).
