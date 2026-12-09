@@ -1,6 +1,6 @@
 // Экран «Получить» (docs/05_Клиент.md, раздел 2; этап C5): QR-код получателя
 // с идентификатором и именем и крупно короткий код из 4 символов для сверки.
-// Кнопка «Сканировать оплату» заработает на этапе C8.
+// «Сканировать оплату» открывает прием платежа (AcceptView, этап C8).
 import SwiftUI
 import ClearingProtocol
 import ClientNetwork
@@ -43,17 +43,14 @@ struct ReceiveView: View {
                         .multilineTextAlignment(.center)
                 }
 
-                Button {
+                NavigationLink {
+                    AcceptView(profile: profile)
                 } label: {
                     Label("Сканировать оплату", systemImage: "qrcode.viewfinder")
                         .frame(maxWidth: 320)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .disabled(true)
-                Text("Прием платежа появится на этапе C8")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
 
                 if !check.isEmpty {
                     Label(check, systemImage: checkPassed ? "checkmark.circle.fill" : "xmark.octagon.fill")

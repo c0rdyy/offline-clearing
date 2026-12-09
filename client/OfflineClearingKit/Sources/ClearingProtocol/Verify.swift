@@ -27,7 +27,7 @@ public struct Rejected: Error, Equatable {
     public let code: Code
     public let message: String
 
-    init(_ check: Int, _ code: Code, _ message: String) {
+    public init(_ check: Int, _ code: Code, _ message: String) {
         self.check = check
         self.code = code
         self.message = message
