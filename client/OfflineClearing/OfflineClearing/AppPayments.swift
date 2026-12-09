@@ -31,14 +31,10 @@ enum AppJournal {
         Receiver(journal: try journal(), ownId: profile.participantId, nodePublicKey: profile.nodePublicKey)
     }
 
-    /// Время последней синхронизации с узлом; записывает синхронизация (C10).
-    static var lastSyncAt: Int64? {
-        get {
-            let value = UserDefaults.standard.object(forKey: "lastSyncAt") as? NSNumber
-            return value?.int64Value
-        }
-        set { UserDefaults.standard.set(newValue.map { NSNumber(value: $0) }, forKey: "lastSyncAt") }
-    }
+    static let syncState = UserDefaultsSyncStateStore()
+
+    /// Время последней синхронизации с узлом (записывает Synchronizer).
+    static var lastSyncAt: Int64? { syncState.load().lastSyncAt }
 
     /// Время устройства в секундах Unix: оплата идет без сети, по часам устройства.
     static var now: Int64 { Int64(Date().timeIntervalSince1970) }

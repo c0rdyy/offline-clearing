@@ -116,13 +116,13 @@ struct ContentView: View {
             } label: {
                 Label("Журнал", systemImage: "list.bullet.rectangle")
             }
-            Button {
+            NavigationLink {
+                SyncView(profile: profile) { updated in
+                    self.profile = updated
+                }
             } label: {
                 Label("Синхронизировать", systemImage: "arrow.triangle.2.circlepath")
             }
-            .disabled(true)
-        } footer: {
-            Text("Синхронизация с узлом появится на этапе C10.")
         }
     }
 

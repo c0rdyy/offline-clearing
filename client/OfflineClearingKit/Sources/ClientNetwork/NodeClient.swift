@@ -17,18 +17,24 @@ public enum NodeClientError: Error, Equatable, CustomStringConvertible {
     case transport(String)
     /// Ответ узла не прошел проверку клиента.
     case invalidResponse(String)
+    /// Узел ожидает записи журнала начиная с другого номера (sync_gap).
+    case syncGap(expectedFrom: Int64, message: String)
 
     public var description: String {
         switch self {
         case let .node(_, _, message): return message
         case let .transport(message): return message
         case let .invalidResponse(message): return "Ответ узла не прошел проверку: \(message)"
+        case let .syncGap(_, message): return message
         }
     }
 
     public var code: String? {
-        if case let .node(_, code, _) = self { return code }
-        return nil
+        switch self {
+        case let .node(_, code, _): return code
+        case .syncGap: return "sync_gap"
+        default: return nil
+        }
     }
 }
 
@@ -51,6 +57,14 @@ public struct CertificateInfo: Decodable, Equatable, Sendable {
     public let spendCap: Int64
     public let validFrom: Int64
     public let validUntil: Int64
+
+    public init(certificate: Data, serial: UInt32, spendCap: Int64, validFrom: Int64, validUntil: Int64) {
+        self.certificate = certificate
+        self.serial = serial
+        self.spendCap = spendCap
+        self.validFrom = validFrom
+        self.validUntil = validUntil
+    }
 }
 
 public struct RegistrationResponse: Decodable, Equatable, Sendable {
@@ -64,6 +78,7 @@ public struct RegistrationResponse: Decodable, Equatable, Sendable {
 struct ErrorBody: Decodable {
     let code: String
     let message: String
+    let expectedFrom: Int64?
 }
 
 struct RegisterRequest: Encodable {
@@ -119,6 +134,12 @@ public final class NodeClient {
         return try await sendSigned("participants/register", body: body, signer: signer)
     }
 
+    /// Синхронизация (US-6): пакет записей журнала, ответ — квитанция, сертификат, отчет.
+    /// Одна подпись запроса — одно подтверждение Face ID / Touch ID.
+    public func sync(_ request: SyncRequest, signer: TransactionSigner) async throws -> SyncResponse {
+        try await sendSigned("sync", body: try encoder.encode(request), signer: signer)
+    }
+
     /// Получить вызов, подписать тело и отправить запрос.
     func sendSigned<T: Decodable>(_ path: String, body: Data, signer: TransactionSigner) async throws -> T {
         let challenge = try await challenge()
@@ -148,6 +169,9 @@ public final class NodeClient {
         let (data, response) = try await perform(request)
         guard (200..<300).contains(response.statusCode) else {
             if let error = try? decoder.decode(ErrorBody.self, from: data) {
+                if error.code == "sync_gap", let expected = error.expectedFrom {
+                    throw NodeClientError.syncGap(expectedFrom: expected, message: error.message)
+                }
                 throw NodeClientError.node(status: response.statusCode, code: error.code, message: error.message)
             }
             if response.statusCode == 429 {
