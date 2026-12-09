@@ -18,12 +18,15 @@ let package = Package(
     products: [
         .library(name: "ClearingProtocol", targets: ["ClearingProtocol"]),
         .library(name: "ClientCrypto", targets: ["ClientCrypto"]),
+        .library(name: "ClientJournal", targets: ["ClientJournal"]),
     ],
     dependencies: dependencies,
     targets: [
         .target(name: "ClearingProtocol", dependencies: protocolDependencies),
         .target(name: "ClientCrypto", dependencies: ["ClearingProtocol"] + protocolDependencies),
+        .target(name: "ClientJournal", dependencies: ["ClearingProtocol"]),
         .testTarget(name: "ClearingProtocolTests", dependencies: ["ClearingProtocol"]),
         .testTarget(name: "ClientCryptoTests", dependencies: ["ClientCrypto", "ClearingProtocol"]),
+        .testTarget(name: "ClientJournalTests", dependencies: ["ClientJournal", "ClearingProtocol"]),
     ]
 )
