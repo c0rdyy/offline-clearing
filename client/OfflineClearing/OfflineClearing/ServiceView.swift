@@ -1,5 +1,5 @@
 // «Служебное»: сведения об участнике и сброс регистрации, проверки этапов C1–C6
-// (сканер, ключ устройства, журнал, самопроверка модуля протокола).
+// (сканер, ключ устройства, журнал, самопроверка модуля протокола), замеры этапа D2.
 // Профиль и пополнение резерва (US-7) — экран «Профиль» (ProfileView).
 import SwiftUI
 import ClearingProtocol
@@ -27,6 +27,7 @@ struct ServiceView: View {
                 LabeledContent("Транзакция", value: "\(ClearingProtocol.Transaction.size) байт")
                 LabeledContent("Код транзакции", value: "\(TransactionCode.size) байт")
             }
+            MeasureSection()
             DeviceKeySection(registered: profile != nil)
             JournalSection()
             Section("Самопроверка модуля протокола") {

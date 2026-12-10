@@ -1,0 +1,285 @@
+"""Работа с запущенным узлом по сети, как это делают приложение и администратор.
+
+Только стандартная библиотека и эталон протокола (`protocol/`), поэтому скрипты
+этапа D запускаются и в облаке против uvicorn, и на Mac против `docker compose`
+(HTTPS через nginx, сертификат узла проверяется по `deploy/secrets/ca.crt`).
+"""
+
+from __future__ import annotations
+
+import base64
+import html
+import http.cookiejar
+import json
+import re
+import ssl
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from dataclasses import dataclass, field
+
+from protocol import crypto
+from protocol.formats import Certificate, JournalEntry, PayeeCode, Transaction, TransactionCode
+from protocol.payment import create_payment
+from protocol.verify import ReceiverJournal, verify_incoming
+
+
+@dataclass
+class Response:
+    status: int
+    body: bytes
+    elapsed: float
+    headers: dict = field(default_factory=dict)
+
+    def json(self):
+        return json.loads(self.body)
+
+    @property
+    def text(self) -> str:
+        return self.body.decode()
+
+
+class Http:
+    """Клиент HTTP(S) с cookie: base_url вида https://localhost или http://127.0.0.1:8000."""
+
+    def __init__(self, base_url: str, cafile: str | None = None):
+        self.base_url = base_url.rstrip("/")
+        handlers: list = [urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), _NoRedirect()]
+        if self.base_url.startswith("https"):
+            handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=cafile)))
+        # Узел в локальной сети: системный прокси не нужен.
+        handlers.append(urllib.request.ProxyHandler({}))
+        self.opener = urllib.request.build_opener(*handlers)
+
+    def request(self, method: str, path: str, body: bytes | None = None, headers: dict | None = None) -> Response:
+        req = urllib.request.Request(self.base_url + path, data=body, method=method, headers=headers or {})
+        start = time.perf_counter()
+        try:
+            with self.opener.open(req, timeout=120) as resp:
+                data, status, headers = resp.read(), resp.status, dict(resp.headers)
+        except urllib.error.HTTPError as exc:
+            data, status, headers = exc.read(), exc.code, dict(exc.headers)
+        return Response(status, data, time.perf_counter() - start, headers)
+
+    def get(self, path: str) -> Response:
+        return self.request("GET", path)
+
+    def post_json(self, path: str, payload: dict | None = None, headers: dict | None = None) -> Response:
+        body = json.dumps(payload or {}).encode()
+        return self.request("POST", path, body, {"Content-Type": "application/json", **(headers or {})})
+
+    def post_form(self, path: str, fields: dict) -> Response:
+        body = urllib.parse.urlencode(fields).encode()
+        return self.request("POST", path, body, {"Content-Type": "application/x-www-form-urlencoded"})
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def b64(data: bytes) -> str:
+    return base64.b64encode(data).decode()
+
+
+# --- Администратор -----------------------------------------------------------
+
+@dataclass
+class AccountRow:
+    participant_id: uuid.UUID
+    name: str
+    status: str
+    balance: int
+    reserved: int
+    cleared_paid: int
+    debt: int
+
+
+def parse_money(text: str) -> int:
+    text = html.unescape(text).strip()
+    if text in ("—", ""):
+        return 0
+    sign = -1 if text.startswith("−") else 1
+    digits = re.sub(r"[^\d,]", "", text)
+    rub, _, kop = digits.partition(",")
+    return sign * (int(rub or 0) * 100 + int((kop or "0").ljust(2, "0")[:2]))
+
+
+def _cells(row_html: str) -> list[str]:
+    return [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row_html, re.S)]
+
+
+class Admin:
+    """Веб-интерфейс администратора /admin: те же действия, что вручную в браузере."""
+
+    def __init__(self, http_client: Http, login: str, password: str):
+        self.http = http_client
+        page = self.http.get("/admin/login")
+        token = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+        resp = self.http.post_form("/admin/login", {"login": login, "password": password, "csrf_token": token})
+        if resp.status != 303:
+            raise RuntimeError(f"вход администратора не выполнен: HTTP {resp.status}")
+        self.csrf = re.search(r'name="csrf_token" value="([^"]+)"', self.http.get("/admin/participants").text).group(1)
+
+    def create_participant(self, name: str, deposit_kopecks: int) -> tuple[uuid.UUID, str]:
+        rub = f"{deposit_kopecks // 100},{deposit_kopecks % 100:02d}"
+        resp = self.http.post_form("/admin/participants", {"name": name, "initial_deposit": rub, "csrf_token": self.csrf})
+        if resp.status != 200:
+            raise RuntimeError(f"участник не создан: HTTP {resp.status}")
+        code = re.search(r'<p class="code">([^<]+)</p>', resp.text).group(1).strip()
+        pid = re.search(r'href="/admin/participants/([0-9a-f-]{36})"', resp.text).group(1)
+        return uuid.UUID(pid), code
+
+    def accounts(self) -> dict[uuid.UUID, AccountRow]:
+        page = self.http.get("/admin/participants").text
+        rows = {}
+        for row in re.findall(r"<tr>(.*?)</tr>", page, re.S):
+            m = re.search(r'href="/admin/participants/([0-9a-f-]{36})"', row)
+            if not m:
+                continue
+            c = _cells(row)
+            pid = uuid.UUID(m.group(1))
+            rows[pid] = AccountRow(pid, html.unescape(c[0]), c[2], parse_money(c[3]), parse_money(c[4]),
+                                   parse_money(c[5]), parse_money(c[6]))
+        return rows
+
+    def run_clearing(self) -> tuple[int, str]:
+        resp = self.http.post_form("/admin/clearing", {"csrf_token": self.csrf})
+        if resp.status != 303:
+            raise RuntimeError(f"клиринг не запущен: HTTP {resp.status} {resp.text[:300]}")
+        location = resp.headers["location"] if "location" in resp.headers else resp.headers["Location"]
+        run_id = int(location.rsplit("/", 1)[1])
+        return run_id, self.http.get(location).text
+
+    def violations_page(self) -> str:
+        return self.http.get("/admin/violations").text
+
+    def suspend(self, participant_id: uuid.UUID) -> None:
+        self.http.post_form(f"/admin/participants/{participant_id}/suspend", {"csrf_token": self.csrf})
+
+
+# --- Устройство участника ------------------------------------------------------
+
+@dataclass(eq=False)
+class Device:
+    """Клиент участника по протоколу: ключ, сертификат, журнал, прием по QR и синхронизация.
+
+    Повторяет поведение приложения (05_Клиент.md), но без интерфейса: так сценарий
+    и атаки воспроизводятся автоматически. Измененное приложение нарушителя
+    моделируется прямой правкой журнала и транзакций.
+    """
+
+    name: str
+    node: Http
+    key: object = field(default_factory=crypto.generate_private_key)
+    participant_id: uuid.UUID | None = None
+    cert: Certificate | None = None
+    certs: dict[int, Certificate] = field(default_factory=dict)
+    node_public_key: bytes | None = None
+    sent: list[Transaction] = field(default_factory=list)
+    journal: list[JournalEntry] = field(default_factory=list)
+    receiver: ReceiverJournal = field(default_factory=ReceiverJournal)
+    synced_up_to: int = -1
+    known_clearing_run_id: int | None = None
+
+    def signed_post(self, path: str, payload: dict, *, tamper=None) -> Response:
+        challenge = self.node.post_json("/api/v1/challenges").json()
+        body = json.dumps(payload).encode()
+        nonce = base64.b64decode(challenge["nonce"])
+        signature = crypto.sign(self.key, nonce + crypto.sha256(body))
+        if tamper:
+            body = tamper(body)
+        headers = {"X-Challenge-Id": challenge["challenge_id"], "X-Signature": b64(signature),
+                   "Content-Type": "application/json"}
+        return self.node.request("POST", path, body, headers)
+
+    def _take_cert(self, info: dict) -> None:
+        self.cert = Certificate.from_bytes(base64.b64decode(info["certificate"]))
+        self.certs[self.cert.serial] = self.cert
+
+    def register(self, code: str, reserve: int) -> Response:
+        resp = self.signed_post("/api/v1/participants/register", {
+            "registration_code": code, "public_key": b64(crypto.public_key_bytes(self.key)), "reserve_amount": reserve})
+        if resp.status == 200:
+            body = resp.json()
+            self.participant_id = uuid.UUID(body["participant_id"])
+            self._take_cert(body["certificate"])
+            self.node_public_key = base64.b64decode(body["node_public_key"])
+        return resp
+
+    @property
+    def payee_qr(self) -> str:
+        return PayeeCode(self.participant_id, self.name[:32]).to_qr()
+
+    # Без сети --------------------------------------------------------------
+
+    def pay(self, payee_qr: str, amount: int, now: int | None = None) -> str:
+        """Оплата по QR-коду получателя: подпись, запись в журнал, QR-код транзакции."""
+        now = now or int(time.time())
+        payee = PayeeCode.from_qr(payee_qr)
+        tx = create_payment(self.key, self.cert, self.sent[-1] if self.sent else None,
+                            payee_id=payee.payee_id, amount=amount, now=now)
+        self.sent.append(tx)
+        self.record("out", tx.to_bytes(), now)
+        return TransactionCode(tx, self.cert).to_qr()
+
+    def accept(self, qr: str, now: int | None = None) -> Transaction:
+        """Прием платежа без сети: 9 проверок п. 4.2, затем запись в журнал."""
+        now = now or int(time.time())
+        code = verify_incoming(qr, node_public_key=self.node_public_key, own_id=self.participant_id,
+                               now=now, journal=self.receiver)
+        self.record("in", code.transaction.to_bytes(), now, code.certificate.to_bytes())
+        self.receiver.record(code.transaction)
+        return code.transaction
+
+    def record(self, direction: str, tx_raw: bytes, now: int, payer_cert: bytes | None = None) -> JournalEntry:
+        entry = JournalEntry.append(self.journal[-1] if self.journal else None, direction, tx_raw, now, payer_cert)
+        self.journal.append(entry)
+        return entry
+
+    # Синхронизация -----------------------------------------------------------
+
+    def sync(self, entries: list[JournalEntry] | None = None, from_index: int | None = None) -> Response:
+        start = self.synced_up_to + 1 if from_index is None else from_index
+        batch = self.journal[start:start + 500] if entries is None else entries
+        payload = {"participant_id": str(self.participant_id), "from_index": start,
+                   "entries": [entry_json(e) for e in batch]}
+        if self.known_clearing_run_id is not None:
+            payload["known_clearing_run_id"] = self.known_clearing_run_id
+        resp = self.signed_post("/api/v1/sync", payload)
+        if resp.status == 200:
+            body = resp.json()
+            if body["receipt"]["accepted_up_to_index"] is not None:
+                self.synced_up_to = body["receipt"]["accepted_up_to_index"]
+            if body.get("certificate"):
+                self._take_cert(body["certificate"])
+            report = body.get("clearing_report")
+            if report:
+                self.known_clearing_run_id = report["run_id"]
+        return resp
+
+    def sync_all(self) -> list[Response]:
+        responses = []
+        while True:
+            resp = self.sync()
+            responses.append(resp)
+            if resp.status != 200 or self.synced_up_to >= len(self.journal) - 1:
+                return responses
+
+
+def entry_json(entry: JournalEntry) -> dict:
+    data = {"index": entry.index, "direction": entry.direction, "tx": b64(entry.tx),
+            "entry_hash": b64(entry.entry_hash), "recorded_at": entry.recorded_at}
+    if entry.payer_certificate:
+        data["payer_certificate"] = b64(entry.payer_certificate)
+    return data
+
+
+def rebuild_journal(records: list[tuple[str, bytes, int, bytes | None]]) -> list[JournalEntry]:
+    """Журнал с пересчитанной цепочкой entry_hash: так поступил бы нарушитель, правя свой журнал."""
+    journal: list[JournalEntry] = []
+    for direction, raw, at, cert in records:
+        journal.append(JournalEntry.append(journal[-1] if journal else None, direction, raw, at, cert))
+    return journal

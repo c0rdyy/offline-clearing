@@ -1,0 +1,744 @@
+Fetching https://github.com/apple/swift-asn1.git
+Fetching https://github.com/apple/swift-crypto.git
+[1/19066] Fetching swift-crypto
+[1908/21154] Fetching swift-crypto, swift-asn1
+Fetched https://github.com/apple/swift-asn1.git from cache (1.01s)
+[2860/19066] Fetching swift-crypto
+Fetched https://github.com/apple/swift-crypto.git from cache (1.87s)
+Computing version for https://github.com/apple/swift-crypto.git
+Computed https://github.com/apple/swift-crypto.git at 4.3.1 (1.72s)
+Computing version for https://github.com/apple/swift-asn1.git
+Computed https://github.com/apple/swift-asn1.git at 1.6.0 (0.32s)
+Creating working copy for https://github.com/apple/swift-crypto.git
+Working copy of https://github.com/apple/swift-crypto.git resolved at 4.3.1
+Creating working copy for https://github.com/apple/swift-asn1.git
+Working copy of https://github.com/apple/swift-asn1.git resolved at 1.6.0
+Building for debugging...
+[0/405] Write sources
+[12/405] Compiling KeccakSponge.c
+[12/405] Compiling CXKCPShims shims.c
+[13/405] Compiling SimpleFIPS202.c
+[15/405] Compiling KeccakHash.c
+[16/405] Compiling fiat_p256_adx_sqr.S
+[17/405] Compiling fiat_p256_adx_mul.S
+[18/405] Compiling fiat_curve25519_adx_square.S
+[19/405] Write swift-version-24593BA9C3E375BF.txt
+[20/405] Compiling fiat_curve25519_adx_mul.S
+[21/405] Compiling md5-x86_64-linux.S
+[22/405] Compiling md5-x86_64-apple.S
+[23/405] Compiling CCryptoBoringSSLShims shims.c
+[24/405] Compiling KeccakP-1600-opt64.c
+[25/405] Compiling md5-586-linux.S
+[26/405] Compiling md5-586-apple.S
+[27/405] Compiling chacha20_poly1305_x86_64-apple.S
+[28/405] Compiling chacha20_poly1305_armv8-win.S
+[29/405] Compiling chacha20_poly1305_x86_64-linux.S
+[30/405] Compiling chacha20_poly1305_armv8-apple.S
+[30/405] Compiling chacha20_poly1305_armv8-linux.S
+[32/405] Compiling chacha-x86_64-linux.S
+[33/405] Compiling chacha-x86_64-apple.S
+[34/405] Compiling chacha-x86-linux.S
+[35/405] Compiling chacha-x86-apple.S
+[36/405] Compiling chacha-armv8-win.S
+[37/405] Compiling chacha-armv8-linux.S
+[38/405] Compiling chacha-armv8-apple.S
+[39/405] Compiling chacha-armv4-linux.S
+[40/405] Compiling err_data.cc
+[41/405] Compiling aes128gcmsiv-x86_64-apple.S
+[42/405] Compiling aes128gcmsiv-x86_64-linux.S
+[43/405] Compiling x86_64-mont5-linux.S
+[44/405] Compiling x86_64-mont5-apple.S
+[45/405] Compiling x86_64-mont-apple.S
+[46/405] Compiling x86_64-mont-linux.S
+[47/405] Compiling x86-mont-linux.S
+[48/405] Compiling x86-mont-apple.S
+[49/405] Compiling vpaes-x86_64-apple.S
+[50/405] Compiling vpaes-x86_64-linux.S
+[51/405] Compiling vpaes-x86-linux.S
+[52/405] Compiling vpaes-x86-apple.S
+[53/405] Compiling vpaes-armv8-win.S
+[54/405] Compiling vpaes-armv8-linux.S
+[55/405] Compiling vpaes-armv8-apple.S
+[56/405] Compiling vpaes-armv7-linux.S
+[57/405] Compiling sha512-x86_64-apple.S
+[58/405] Compiling sha512-x86_64-linux.S
+[59/405] Compiling sha512-armv8-win.S
+[60/405] Compiling sha512-armv8-linux.S
+[61/405] Compiling sha512-armv8-apple.S
+[62/405] Compiling sha512-armv4-linux.S
+[63/405] Compiling sha512-586-linux.S
+[64/405] Compiling sha512-586-apple.S
+[65/405] Compiling sha256-x86_64-apple.S
+[66/405] Compiling sha256-x86_64-linux.S
+[67/405] Compiling sha256-armv8-linux.S
+[68/405] Compiling sha256-armv8-win.S
+[69/405] Compiling sha256-armv8-apple.S
+[70/405] Compiling sha256-armv4-linux.S
+[71/405] Compiling sha256-586-apple.S
+[72/405] Compiling sha256-586-linux.S
+[73/405] Compiling sha1-x86_64-apple.S
+[74/405] Compiling sha1-x86_64-linux.S
+[75/405] Compiling sha1-armv8-win.S
+[76/405] Compiling sha1-armv8-linux.S
+[77/405] Compiling sha1-armv4-large-linux.S
+[78/405] Compiling sha1-armv8-apple.S
+[79/405] Compiling sha1-586-linux.S
+[80/405] Compiling sha1-586-apple.S
+[81/405] Compiling rsaz-avx2-apple.S
+[82/405] Compiling rsaz-avx2-linux.S
+[83/405] Compiling rdrand-x86_64-linux.S
+[83/405] Compiling rdrand-x86_64-apple.S
+[85/405] Compiling p256_beeu-x86_64-asm-linux.S
+[86/405] Compiling p256_beeu-x86_64-asm-apple.S
+[87/405] Compiling p256_beeu-armv8-asm-win.S
+[88/405] Compiling p256_beeu-armv8-asm-linux.S
+[89/405] Compiling p256_beeu-armv8-asm-apple.S
+[90/405] Compiling p256-x86_64-asm-apple.S
+[91/405] Compiling p256-armv8-asm-win.S
+[92/405] Compiling p256-x86_64-asm-linux.S
+[93/405] Compiling p256-armv8-asm-linux.S
+[94/405] Compiling p256-armv8-asm-apple.S
+[95/405] Compiling ghashv8-armv8-win.S
+[96/405] Compiling ghashv8-armv8-linux.S
+[97/405] Compiling ghashv8-armv8-apple.S
+[98/405] Compiling ghashv8-armv7-linux.S
+[99/405] Compiling ghash-x86_64-linux.S
+[100/405] Compiling ghash-x86_64-apple.S
+[101/405] Compiling ghash-x86-linux.S
+[102/405] Compiling ghash-x86-apple.S
+[103/405] Compiling ghash-ssse3-x86_64-linux.S
+[104/405] Compiling ghash-ssse3-x86_64-apple.S
+[105/405] Compiling ghash-ssse3-x86-linux.S
+[106/405] Compiling ghash-ssse3-x86-apple.S
+[107/405] Compiling ghash-neon-armv8-win.S
+[108/405] Compiling ghash-neon-armv8-linux.S
+[109/405] Compiling ghash-neon-armv8-apple.S
+[110/405] Compiling ghash-armv4-linux.S
+[111/405] Compiling co-586-linux.S
+[112/405] Compiling co-586-apple.S
+[113/405] Compiling bsaes-armv7-linux.S
+[114/405] Compiling bn-armv8-win.S
+[115/405] Compiling bn-armv8-linux.S
+[116/405] Compiling bn-586-linux.S
+[117/405] Compiling bn-armv8-apple.S
+[118/405] Compiling bn-586-apple.S
+[119/405] Compiling armv8-mont-win.S
+[120/405] Compiling armv8-mont-linux.S
+[121/405] Compiling armv8-mont-apple.S
+[122/405] Compiling armv4-mont-linux.S
+[123/405] Compiling aesv8-gcm-armv8-win.S
+[124/405] Compiling aesv8-gcm-armv8-linux.S
+[125/405] Compiling aesv8-gcm-armv8-apple.S
+[126/405] Compiling aesv8-armv8-win.S
+[127/405] Compiling aesv8-armv8-linux.S
+[128/405] Compiling aesv8-armv7-linux.S
+[128/405] Compiling aesv8-armv8-apple.S
+[130/405] Compiling aesni-x86_64-apple.S
+[130/405] Compiling aesni-x86_64-linux.S
+[132/405] Compiling aesni-x86-linux.S
+[132/405] Compiling aesni-x86-apple.S
+[134/405] Compiling aesni-gcm-x86_64-apple.S
+[135/405] Compiling aesni-gcm-x86_64-linux.S
+[136/405] Compiling aes-gcm-avx512-x86_64-linux.S
+[137/405] Compiling aes-gcm-avx512-x86_64-apple.S
+[138/405] Compiling aes-gcm-avx2-x86_64-apple.S
+[139/405] Compiling aes-gcm-avx2-x86_64-linux.S
+[140/405] Compiling xwing.cc
+[141/405] Compiling x_spki.cc
+[141/405] Compiling x_x509a.cc
+[143/405] Compiling x_x509.cc
+[144/405] Compiling x_sig.cc
+[145/405] Compiling x_req.cc
+[146/405] Compiling x_name.cc
+[147/405] Compiling x_pubkey.cc
+[148/405] Compiling x_exten.cc
+[149/405] Compiling x_attrib.cc
+[150/405] Compiling x_crl.cc
+[151/405] Compiling x_all.cc
+[152/405] Compiling x_algor.cc
+[153/405] Compiling x509spki.cc
+[154/405] Compiling x509rset.cc
+[155/405] Compiling x509name.cc
+[156/405] Compiling x509cset.cc
+[157/405] Compiling x509_vpm.cc
+[158/405] Compiling x509_vfy.cc
+[159/405] Compiling x509_v3.cc
+[160/405] Compiling x509_txt.cc
+[161/405] Compiling x509_trs.cc
+[162/405] Compiling x509_set.cc
+[163/405] Compiling x509_obj.cc
+[164/405] Compiling x509_req.cc
+[165/405] Compiling x509_lu.cc
+[166/405] Compiling x509_ext.cc
+[167/405] Compiling x509_def.cc
+[168/405] Compiling x509_d2.cc
+[169/405] Compiling x509.cc
+[170/405] Compiling x509_att.cc
+[171/405] Compiling x509_cmp.cc
+[172/405] Compiling v3_utl.cc
+[173/405] Compiling v3_prn.cc
+[174/405] Compiling v3_skey.cc
+[175/405] Compiling v3_purp.cc
+[176/405] Compiling v3_pmaps.cc
+[177/405] Compiling v3_pcons.cc
+[178/405] Compiling v3_ocsp.cc
+[179/405] Compiling v3_ncons.cc
+[180/405] Compiling v3_lib.cc
+[181/405] Compiling v3_int.cc
+[182/405] Compiling v3_info.cc
+[183/405] Compiling v3_ia5.cc
+[184/405] Compiling v3_genn.cc
+[185/405] Compiling v3_extku.cc
+[186/405] Compiling v3_enum.cc
+[187/405] Compiling v3_crld.cc
+[188/405] Compiling v3_cpols.cc
+[189/405] Compiling v3_conf.cc
+[190/405] Compiling v3_bitst.cc
+[191/405] Compiling v3_bcons.cc
+[192/405] Compiling v3_alt.cc
+[193/405] Compiling v3_akeya.cc
+[194/405] Compiling v3_akey.cc
+[195/405] Compiling t_x509a.cc
+[196/405] Compiling t_req.cc
+[197/405] Compiling t_x509.cc
+[198/405] Compiling t_crl.cc
+[199/405] Compiling name_print.cc
+[199/405] Compiling policy.cc
+[201/405] Compiling rsa_pss.cc
+[202/405] Compiling i2d_pr.cc
+[203/405] Compiling by_dir.cc
+[204/405] Compiling by_file.cc
+[205/405] Compiling asn1_gen.cc
+[206/405] Compiling algorithm.cc
+[207/405] Compiling a_verify.cc
+[208/405] Compiling a_digest.cc
+[209/405] Compiling a_sign.cc
+[209/405] Compiling voprf.cc
+[211/405] Compiling thread_win.cc
+[212/405] Compiling thread_pthread.cc
+[213/405] Compiling trust_token.cc
+[214/405] Compiling pmbtoken.cc
+[215/405] Compiling thread.cc
+[216/405] Compiling thread_none.cc
+[217/405] Compiling stack.cc
+[218/405] Compiling siphash.cc
+[219/405] Compiling slhdsa.cc
+[219/405] Compiling spake2plus.cc
+[221/405] Compiling sha512.cc
+[222/405] Compiling sha256.cc
+[223/405] Compiling sha1.cc
+[224/405] Compiling rsa_extra.cc
+[225/405] Compiling rsa_print.cc
+[226/405] Compiling refcount.cc
+[227/405] Compiling rc4.cc
+[228/405] Compiling rsa_crypt.cc
+[229/405] Compiling windows.cc
+[230/405] Compiling urandom.cc
+[231/405] Compiling trusty.cc
+[232/405] Compiling rsa_asn1.cc
+[233/405] Compiling rand.cc
+[234/405] Compiling ios.cc
+[235/405] Compiling getentropy.cc
+[235/405] Compiling passive.cc
+[237/405] Compiling forkunsafe.cc
+[238/405] Compiling deterministic.cc
+[239/405] Compiling fork_detect.cc
+[240/405] Compiling poly1305_arm_asm.S
+[241/405] Compiling pool.cc
+[242/405] Compiling poly1305_vec.cc
+[243/405] Compiling poly1305_arm.cc
+[244/405] Compiling poly1305.cc
+[245/405] Compiling pkcs8.cc
+[246/405] Compiling pkcs8_x509.cc
+[247/405] Compiling p5_pbev2.cc
+[248/405] Compiling pkcs7_x509.cc
+[249/405] Compiling pkcs7.cc
+[250/405] Compiling pem_xaux.cc
+[251/405] Compiling pem_x509.cc
+[252/405] Compiling pem_pkey.cc
+[253/405] Compiling pem_pk8.cc
+[254/405] Compiling pem_oth.cc
+[255/405] Compiling pem_lib.cc
+[256/405] Compiling pem_all.cc
+[257/405] Compiling pem_info.cc
+[258/405] Compiling obj_xref.cc
+[259/405] Compiling mlkem.cc
+[260/405] Compiling mldsa.cc
+[261/405] Compiling mem.cc
+[262/405] Compiling md5.cc
+[263/405] Compiling obj.cc
+[264/405] Compiling md4.cc
+[265/405] Compiling lhash.cc
+[266/405] Compiling poly_rq_mul.S
+[267/405] Compiling kyber.cc
+[268/405] Compiling fips_shared_support.cc
+[269/405] Compiling fuzzer_mode.cc
+[270/405] Compiling hrss.cc
+[271/405] Compiling hpke.cc
+[272/405] Compiling ex_data.cc
+[273/405] Compiling scrypt.cc
+[274/405] Compiling sign.cc
+[275/405] Compiling print.cc
+[276/405] Compiling pbkdf.cc
+[277/405] Compiling p_x25519_asn1.cc
+[278/405] Compiling p_x25519.cc
+[279/405] Compiling p_rsa_asn1.cc
+[280/405] Compiling p_rsa.cc
+[281/405] Compiling p_hkdf.cc
+[282/405] Compiling p_ed25519_asn1.cc
+[283/405] Compiling p_ed25519.cc
+[284/405] Compiling p_ec_asn1.cc
+[285/405] Compiling p_ec.cc
+[286/405] Compiling p_dsa_asn1.cc
+[287/405] Compiling p_dh_asn1.cc
+[288/405] Compiling p_dh.cc
+[289/405] Compiling evp_ctx.cc
+[290/405] Compiling evp.cc
+[291/405] Compiling evp_asn1.cc
+[292/405] Compiling err.cc
+[293/405] Compiling engine.cc
+[294/405] Compiling ecdsa_p1363.cc
+[295/405] Compiling ecdh.cc
+[296/405] Compiling ecdsa_asn1.cc
+[297/405] Compiling hash_to_curve.cc
+[298/405] Compiling ec_derive.cc
+[299/405] Compiling ec_asn1.cc
+[300/405] Compiling dsa_asn1.cc
+[301/405] Compiling dsa.cc
+[302/405] Compiling digest_extra.cc
+[303/405] Compiling params.cc
+[304/405] Compiling dh_asn1.cc
+[305/405] Compiling des.cc
+[306/405] Compiling spake25519.cc
+[307/405] Compiling x25519-asm-arm.S
+[308/405] Compiling curve25519_64_adx.cc
+[309/405] Compiling curve25519.cc
+[310/405] Compiling crypto.cc
+[311/405] Compiling cpu_intel.cc
+[312/405] Compiling cpu_arm_linux.cc
+[313/405] Compiling cpu_aarch64_win.cc
+[313/405] Compiling cpu_arm_freebsd.cc
+[315/405] Compiling cpu_aarch64_sysreg.cc
+[316/405] Compiling cpu_aarch64_openbsd.cc
+[317/405] Compiling cpu_aarch64_linux.cc
+[318/405] Compiling cpu_aarch64_fuchsia.cc
+[319/405] Compiling cpu_aarch64_apple.cc
+[320/405] Compiling conf.cc
+[321/405] Compiling tls_cbc.cc
+[322/405] Compiling get_cipher.cc
+[323/405] Compiling cms.cc
+[324/405] Compiling e_tls.cc
+[325/405] Compiling e_rc4.cc
+[326/405] Compiling e_rc2.cc
+[327/405] Compiling e_null.cc
+[328/405] Compiling e_des.cc
+[329/405] Compiling e_chacha20poly1305.cc
+[330/405] Compiling e_aesgcmsiv.cc
+[331/405] Compiling e_aesctrhmac.cc
+[332/405] Compiling e_aeseax.cc
+[333/405] Compiling derive_key.cc
+[334/405] Compiling chacha.cc
+[335/405] Compiling unicode.cc
+[336/405] Compiling bcm.cc
+[337/405] Compiling cbb.cc
+[338/405] Compiling cbs.cc
+[339/405] Compiling ber.cc
+[340/405] Compiling asn1_compat.cc
+[341/405] Compiling buf.cc
+[342/405] Compiling sqrt.cc
+[343/405] Compiling exponentiation.cc
+[344/405] Compiling div.cc
+[345/405] Compiling bn_asn1.cc
+[346/405] Compiling convert.cc
+[347/405] Compiling printf.cc
+[348/405] Compiling blake2.cc
+[349/405] Compiling hexdump.cc
+[350/405] Compiling pair.cc
+[351/405] Compiling file.cc
+[352/405] Compiling errno.cc
+[353/405] Compiling fd.cc
+[354/405] Compiling bio_mem.cc
+[355/405] Compiling base64.cc
+[356/405] Compiling bio.cc
+[357/405] Compiling tasn_typ.cc
+[358/405] Compiling tasn_utl.cc
+[359/405] Compiling tasn_fre.cc
+[360/405] Compiling tasn_new.cc
+[361/405] Compiling tasn_enc.cc
+[362/405] Compiling f_string.cc
+[362/405] Compiling tasn_dec.cc
+[364/405] Compiling posix_time.cc
+[365/405] Compiling f_int.cc
+[366/405] Compiling asn_pack.cc
+[367/405] Compiling asn1_par.cc
+[368/405] Compiling asn1_lib.cc
+[369/405] Compiling a_utctm.cc
+[370/405] Compiling a_type.cc
+[370/405] Compiling a_time.cc
+[372/405] Compiling a_strex.cc
+[373/405] Compiling a_octet.cc
+[374/405] Compiling a_strnid.cc
+[375/405] Compiling a_object.cc
+[376/405] Compiling a_i2d_fp.cc
+[377/405] Compiling a_mbstr.cc
+[378/405] Compiling a_int.cc
+[379/405] Compiling a_gentm.cc
+[380/405] Compiling a_dup.cc
+[381/405] Compiling a_d2i_fp.cc
+[382/405] Compiling a_bool.cc
+[383/405] Compiling aes.cc
+[384/405] Compiling a_bitstr.cc
+[386/412] Compiling CryptoBoringWrapper ArbitraryPrecisionInteger.swift
+[387/412] Compiling CryptoBoringWrapper FiniteFieldArithmeticContext.swift
+[388/412] Emitting module CryptoBoringWrapper
+[389/412] Compiling CryptoBoringWrapper EllipticCurve.swift
+[390/412] Compiling CryptoBoringWrapper EllipticCurvePoint.swift
+[391/412] Compiling CryptoBoringWrapper BoringSSLAEAD.swift
+[392/412] Compiling CryptoBoringWrapper CryptoKitErrors_boring.swift
+[393/413] Compiling CryptoBoringWrapper RandomBytes.swift
+[394/414] Wrapping AST for CryptoBoringWrapper for debugging
+[396/485] Emitting module Crypto
+[397/508] Compiling Crypto CryptoKitErrors.swift
+[398/508] Compiling Crypto Digest_boring.swift
+[399/508] Compiling Crypto Digest.swift
+[400/508] Compiling Crypto Digests.swift
+[401/508] Compiling Crypto HashFunctions.swift
+[402/508] Compiling Crypto HashFunctions_SHA2.swift
+[403/508] Compiling Crypto HashFunctions_SHA3.swift
+[404/508] Compiling Crypto Digest_xkcp.swift
+[405/508] Compiling Crypto HPKE-AEAD.swift
+[406/508] Compiling Crypto HPKE-Ciphersuite.swift
+[407/508] Compiling Crypto HPKE-KDF.swift
+[408/508] Compiling Crypto HPKE-KexKeyDerivation.swift
+[409/508] Compiling Crypto HPKE-LabeledExtract.swift
+[410/508] Compiling Crypto HPKE-Utils.swift
+[411/508] Compiling Crypto DHKEM.swift
+[412/508] Compiling Crypto HPKE-KEM-Curve25519.swift
+[413/508] Compiling Crypto HPKE-NIST-EC-KEMs.swift
+[414/508] Compiling Crypto HPKE-KEM.swift
+[415/508] Compiling Crypto HPKE-Errors.swift
+[416/508] Compiling Crypto HPKE.swift
+[417/508] Compiling Crypto HPKE-Context.swift
+[418/508] Compiling Crypto HPKE-KeySchedule.swift
+[419/508] Compiling Crypto HPKE-Modes.swift
+[420/508] Compiling Crypto AES-GCM.swift
+[421/508] Compiling Crypto AES-GCM_boring.swift
+[422/508] Compiling Crypto ChaChaPoly_boring.swift
+[423/508] Compiling Crypto ChaChaPoly.swift
+[424/508] Compiling Crypto Cipher.swift
+[425/508] Compiling Crypto Nonces.swift
+[426/508] Compiling Crypto ASN1.swift
+[427/508] Compiling Crypto ASN1Any.swift
+[428/508] Compiling Crypto ASN1BitString.swift
+[429/508] Compiling Crypto ASN1Boolean.swift
+[430/508] Compiling Crypto ASN1Identifier.swift
+[431/508] Compiling Crypto ASN1Integer.swift
+[432/508] Compiling Crypto ASN1Null.swift
+[433/508] Compiling Crypto ASN1OctetString.swift
+[434/508] Compiling Crypto ASN1Strings.swift
+[435/508] Compiling Crypto ArraySliceBigint.swift
+[436/508] Compiling Crypto GeneralizedTime.swift
+[437/508] Compiling Crypto ObjectIdentifier.swift
+[438/508] Compiling Crypto ECDSASignature.swift
+[439/508] Compiling Crypto PEMDocument.swift
+[440/508] Compiling Crypto PKCS8PrivateKey.swift
+[441/508] Compiling Crypto SEC1PrivateKey.swift
+[442/508] Compiling Crypto SubjectPublicKeyInfo.swift
+[443/508] Compiling Crypto CryptoError_boring.swift
+[444/508] Compiling Crypto Insecure.swift
+[445/508] Compiling Crypto Insecure_HashFunctions.swift
+[446/508] Compiling Crypto MLKEM_boring.swift
+[447/508] Compiling Crypto MLKEM_wrapper.swift
+[448/508] Compiling Crypto XWing_boring.swift
+[449/508] Compiling Crypto KEM-Errors.swift
+[450/508] Compiling Crypto KEM.swift
+[451/508] Compiling Crypto MLKEM.swift
+[452/508] Compiling Crypto XWing.swift
+[453/508] Compiling Crypto ECDH_boring.swift
+[454/508] Compiling Crypto DH.swift
+[455/508] Compiling Crypto ECDH.swift
+[456/508] Compiling Crypto ANSIx963.swift
+[457/508] Compiling Crypto HKDF.swift
+[458/508] Compiling Crypto AESWrap.swift
+[459/508] Compiling Crypto AESWrap_boring.swift
+[460/508] Compiling Crypto Ed25519_boring.swift
+[461/508] Compiling Crypto NISTCurvesKeys_boring.swift
+[462/508] Compiling Crypto X25519Keys_boring.swift
+[463/508] Compiling Crypto Curve25519.swift
+[464/508] Compiling Crypto Ed25519Keys.swift
+[465/508] Compiling Crypto NISTCurvesKeys.swift
+[466/508] Compiling Crypto X25519Keys.swift
+[467/508] Compiling Crypto SymmetricKeys.swift
+[468/508] Compiling Crypto HMAC.swift
+[469/508] Compiling Crypto MACFunctions.swift
+[470/508] Compiling Crypto MessageAuthenticationCode.swift
+[471/508] Compiling Crypto AES.swift
+[472/508] Compiling Crypto ECDSASignature_boring.swift
+[473/508] Compiling Crypto ECDSA_boring.swift
+[474/508] Compiling Crypto EdDSA_boring.swift
+[475/508] Compiling Crypto MLDSA_boring.swift
+[476/508] Compiling Crypto MLDSA_wrapper.swift
+[477/508] Compiling Crypto ECDSA.swift
+[478/508] Compiling Crypto Ed25519.swift
+[479/508] Compiling Crypto MLDSA.swift
+[480/508] Compiling Crypto Signature.swift
+[481/508] Compiling Crypto CryptoKitErrors_boring.swift
+[482/508] Compiling Crypto Optional+withUnsafeBytes_boring.swift
+[483/508] Compiling Crypto RNG_boring.swift
+[484/508] Compiling Crypto SafeCompare_boring.swift
+[485/508] Compiling Crypto Zeroization_boring.swift
+[486/508] Compiling Crypto PrettyBytes.swift
+[487/508] Compiling Crypto SafeCompare.swift
+[488/508] Compiling Crypto SecureBytes.swift
+[489/508] Compiling Crypto Zeroization.swift
+[490/509] Wrapping AST for Crypto for debugging
+[492/516] Compiling ClearingProtocol Money.swift
+[493/516] Compiling ClearingProtocol Payment.swift
+[494/518] Compiling ClearingProtocol Receipt.swift
+[495/518] Compiling ClearingProtocol Verify.swift
+[496/518] Compiling ClearingProtocol Benchmark.swift
+[497/518] Compiling ClearingProtocol Bytes.swift
+[498/518] Emitting module ClearingProtocol
+[499/518] Compiling ClearingProtocol Crypto.swift
+[500/518] Compiling ClearingProtocol Formats.swift
+[502/535] Compiling ClientQR QRScanner.swift
+[503/535] Emitting module ClientJournal
+[504/536] Compiling ClientCrypto SecretStore.swift
+[505/536] Compiling ClientQR QRScanFilter.swift
+[506/536] Compiling ClientJournal Receiver.swift
+[507/536] Compiling ClientQR QRCode.swift
+[508/536] Emitting module ClientCrypto
+[509/536] Compiling ClientCrypto DeviceKey.swift
+[510/537] Emitting module ClientQR
+[512/538] Compiling ClientJournal SwiftDataJournalStorage.swift
+[513/538] Wrapping AST for ClearingProtocol for debugging
+[515/538] Compiling ClientJournal AccountSummary.swift
+[516/538] Compiling ClientJournal Journal.swift
+[517/538] Compiling ClientJournal Payer.swift
+[519/541] Compiling ClearingProtocolTests VectorTests.swift
+[520/541] Compiling ClearingProtocolTests ClientTests.swift
+[521/541] Emitting module ClearingProtocolTests
+[522/541] Compiling ClearingProtocolTests BenchmarkTests.swift
+[523/544] Compiling ClearingProtocolTests Vectors.swift
+[524/550] Compiling ClientCryptoTests DeviceKeyTests.swift
+[525/550] Emitting module ClientCryptoTests
+[528/551] Emitting module ClientQRTests
+[529/551] Compiling ClientQRTests QRCodeTests.swift
+[529/552] Wrapping AST for ClientQR for debugging
+[531/552] Wrapping AST for ClientJournal for debugging
+[532/556] Wrapping AST for ClientQRTests for debugging
+[533/556] Wrapping AST for ClientCryptoTests for debugging
+[534/556] Wrapping AST for ClientCrypto for debugging
+[535/556] Wrapping AST for ClearingProtocolTests for debugging
+[537/556] Compiling ClientJournalTests JournalTests.swift
+[538/556] Compiling ClientJournalTests AccountSummaryTests.swift
+[539/556] Emitting module ClientJournalTests
+[540/557] Compiling ClientJournalTests PayerTests.swift
+[541/557] Compiling ClientNetwork InstallCheck.swift
+[542/557] Compiling ClientNetwork NodeClient.swift
+[543/558] Compiling ClientNetwork Registration.swift
+[544/558] Compiling ClientNetwork Sync.swift
+[545/558] Emitting module ClientNetwork
+[546/558] Compiling ClientJournalTests ReceiverTests.swift
+[548/559] Compiling ClientNetwork TopUp.swift
+[549/560] Wrapping AST for ClientJournalTests for debugging
+[550/560] Wrapping AST for ClientNetwork for debugging
+[552/564] Emitting module ClientNetworkTests
+[553/565] Compiling ClientNetworkTests RegistrationTests.swift
+[554/565] Compiling ClientNetworkTests InstallCheckTests.swift
+[555/565] Compiling ClientNetworkTests NodeSyncTests.swift
+[556/565] Compiling ClientNetworkTests SyncTests.swift
+[557/566] /tmp/build/x86_64-unknown-linux-gnu/debug/OfflineClearingKitPackageDiscoveredTests.derived/all-discovered-tests.swift
+[558/566] Write sources
+[559/566] Wrapping AST for ClientNetworkTests for debugging
+[561/572] Emitting module OfflineClearingKitPackageDiscoveredTests
+[562/572] Compiling OfflineClearingKitPackageDiscoveredTests ClientQRTests.swift
+[563/572] Compiling OfflineClearingKitPackageDiscoveredTests ClientJournalTests.swift
+[564/572] Compiling OfflineClearingKitPackageDiscoveredTests ClientNetworkTests.swift
+[565/572] Compiling OfflineClearingKitPackageDiscoveredTests ClearingProtocolTests.swift
+[566/572] Compiling OfflineClearingKitPackageDiscoveredTests ClientCryptoTests.swift
+[567/573] Compiling OfflineClearingKitPackageDiscoveredTests all-discovered-tests.swift
+[568/574] /tmp/build/x86_64-unknown-linux-gnu/debug/OfflineClearingKitPackageTests.derived/runner.swift
+[569/574] Write sources
+[570/574] Wrapping AST for OfflineClearingKitPackageDiscoveredTests for debugging
+[572/576] Emitting module OfflineClearingKitPackageTests
+[573/576] Compiling OfflineClearingKitPackageTests runner.swift
+[574/577] Wrapping AST for OfflineClearingKitPackageTests for debugging
+[575/577] Write Objects.LinkFileList
+[576/577] Linking OfflineClearingKitPackageTests.xctest
+Build complete! (35.50s)
+Test Suite 'All tests' started at 2026-12-09 22:52:21.831
+Test Suite 'debug.xctest' started at 2026-12-09 22:52:21.832
+Test Suite 'BenchmarkTests' started at 2026-12-09 22:52:21.832
+Test Case 'BenchmarkTests.testBenchmarkMeetsRequirements' started at 2026-12-09 22:52:21.832
+Формирование и подписание транзакции: медиана 0.14 мс, максимум 0.35 мс
+Построение изображения QR-кода: медиана 0.00 мс, максимум 0.00 мс
+Проверка транзакции получателем (9 проверок): медиана 0.26 мс, максимум 0.45 мс
+Test Case 'BenchmarkTests.testBenchmarkMeetsRequirements' passed (0.015 seconds)
+Test Case 'BenchmarkTests.testMedianAndLimit' started at 2026-12-09 22:52:21.847
+Test Case 'BenchmarkTests.testMedianAndLimit' passed (0.101 seconds)
+Test Case 'BenchmarkTests.testWithoutRenderHasTwoOperations' started at 2026-12-09 22:52:21.948
+Test Case 'BenchmarkTests.testWithoutRenderHasTwoOperations' passed (0.002 seconds)
+Test Suite 'BenchmarkTests' passed at 2026-12-09 22:52:21.950
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.117 (0.117) seconds
+Test Suite 'ClientTests' started at 2026-12-09 22:52:21.950
+Test Case 'ClientTests.testBase64URL' started at 2026-12-09 22:52:21.950
+Test Case 'ClientTests.testBase64URL' passed (0.0 seconds)
+Test Case 'ClientTests.testJournalAppendMatchesReference' started at 2026-12-09 22:52:21.950
+Test Case 'ClientTests.testJournalAppendMatchesReference' passed (0.001 seconds)
+Test Case 'ClientTests.testLowSArithmetic' started at 2026-12-09 22:52:21.951
+Test Case 'ClientTests.testLowSArithmetic' passed (0.0 seconds)
+Test Case 'ClientTests.testPaymentRoundTrip' started at 2026-12-09 22:52:21.952
+Test Case 'ClientTests.testPaymentRoundTrip' passed (0.002 seconds)
+Test Case 'ClientTests.testReceiptFromReference' started at 2026-12-09 22:52:21.954
+Test Case 'ClientTests.testReceiptFromReference' passed (0.101 seconds)
+Test Case 'ClientTests.testRequestSignature' started at 2026-12-09 22:52:22.055
+Test Case 'ClientTests.testRequestSignature' passed (0.001 seconds)
+Test Suite 'ClientTests' passed at 2026-12-09 22:52:22.057
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.106 (0.106) seconds
+Test Suite 'VectorTests' started at 2026-12-09 22:52:22.057
+Test Case 'VectorTests.testCrypto' started at 2026-12-09 22:52:22.057
+Test Case 'VectorTests.testCrypto' passed (0.002 seconds)
+Test Case 'VectorTests.testFormats' started at 2026-12-09 22:52:22.059
+Test Case 'VectorTests.testFormats' passed (0.004 seconds)
+Test Case 'VectorTests.testJournalChains' started at 2026-12-09 22:52:22.063
+Test Case 'VectorTests.testJournalChains' passed (0.001 seconds)
+Test Case 'VectorTests.testKeys' started at 2026-12-09 22:52:22.065
+Test Case 'VectorTests.testKeys' passed (0.001 seconds)
+Test Case 'VectorTests.testPayment' started at 2026-12-09 22:52:22.066
+Test Case 'VectorTests.testPayment' passed (0.001 seconds)
+Test Case 'VectorTests.testReceiver' started at 2026-12-09 22:52:22.067
+Test Case 'VectorTests.testReceiver' passed (0.107 seconds)
+Test Suite 'VectorTests' passed at 2026-12-09 22:52:22.174
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.117 (0.117) seconds
+Test Suite 'InstallCheckTests' started at 2026-12-09 22:52:22.174
+Test Case 'InstallCheckTests.testFreshInstallRemovesStaleRegistration' started at 2026-12-09 22:52:22.174
+Test Case 'InstallCheckTests.testFreshInstallRemovesStaleRegistration' passed (0.002 seconds)
+Test Case 'InstallCheckTests.testUpdateKeepsRegistration' started at 2026-12-09 22:52:22.176
+Test Case 'InstallCheckTests.testUpdateKeepsRegistration' passed (0.001 seconds)
+Test Suite 'InstallCheckTests' passed at 2026-12-09 22:52:22.177
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'NodeSyncTests' started at 2026-12-09 22:52:22.177
+Test Case 'NodeSyncTests.testPaymentSyncResumeAgainstNode' started at 2026-12-09 22:52:22.177
+Test Case 'NodeSyncTests.testPaymentSyncResumeAgainstNode' passed (0.152 seconds)
+Test Suite 'NodeSyncTests' passed at 2026-12-09 22:52:22.329
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.152 (0.152) seconds
+Test Suite 'RegistrationTests' started at 2026-12-09 22:52:22.330
+Test Case 'RegistrationTests.testInputParsing' started at 2026-12-09 22:52:22.330
+Test Case 'RegistrationTests.testInputParsing' passed (0.0 seconds)
+Test Case 'RegistrationTests.testMoney' started at 2026-12-09 22:52:22.330
+Test Case 'RegistrationTests.testMoney' passed (0.001 seconds)
+Test Case 'RegistrationTests.testNodeInfoAndChallenge' started at 2026-12-09 22:52:22.330
+Test Case 'RegistrationTests.testNodeInfoAndChallenge' passed (0.006 seconds)
+Test Case 'RegistrationTests.testProfileStoreRoundTrip' started at 2026-12-09 22:52:22.336
+Test Case 'RegistrationTests.testProfileStoreRoundTrip' passed (0.0 seconds)
+Test Case 'RegistrationTests.testRegistrationAgainstNode' started at 2026-12-09 22:52:22.336
+Test Case 'RegistrationTests.testRegistrationAgainstNode' passed (0.044 seconds)
+Test Case 'RegistrationTests.testValidationBeforeNetwork' started at 2026-12-09 22:52:22.380
+Test Case 'RegistrationTests.testValidationBeforeNetwork' passed (0.001 seconds)
+Test Suite 'RegistrationTests' passed at 2026-12-09 22:52:22.381
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.052 (0.052) seconds
+Test Suite 'SyncTests' started at 2026-12-09 22:52:22.381
+Test Case 'SyncTests.testBatchesReceiptsCertificate' started at 2026-12-09 22:52:22.381
+Test Case 'SyncTests.testBatchesReceiptsCertificate' passed (0.004 seconds)
+Test Case 'SyncTests.testClearingReportMarksClearedOnce' started at 2026-12-09 22:52:22.385
+Test Case 'SyncTests.testClearingReportMarksClearedOnce' passed (0.003 seconds)
+Test Case 'SyncTests.testForeignReceiptIsRejected' started at 2026-12-09 22:52:22.388
+Test Case 'SyncTests.testForeignReceiptIsRejected' passed (0.002 seconds)
+Test Case 'SyncTests.testReportDecodesServerJSON' started at 2026-12-09 22:52:22.390
+Test Case 'SyncTests.testReportDecodesServerJSON' passed (0.001 seconds)
+Test Case 'SyncTests.testResumeAfterLostResponseWithoutDuplicates' started at 2026-12-09 22:52:22.390
+Test Case 'SyncTests.testResumeAfterLostResponseWithoutDuplicates' passed (0.003 seconds)
+Test Case 'SyncTests.testSuspendedParticipantGetsNoCertificate' started at 2026-12-09 22:52:22.393
+Test Case 'SyncTests.testSuspendedParticipantGetsNoCertificate' passed (0.001 seconds)
+Test Case 'SyncTests.testSyncGapRestartsFromExpectedIndex' started at 2026-12-09 22:52:22.395
+Test Case 'SyncTests.testSyncGapRestartsFromExpectedIndex' passed (0.003 seconds)
+Test Suite 'SyncTests' passed at 2026-12-09 22:52:22.398
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.016 (0.016) seconds
+Test Suite 'BenchmarkKeyTests' started at 2026-12-09 22:52:22.398
+Test Case 'BenchmarkKeyTests.testBenchmarkKeySignsPayments' started at 2026-12-09 22:52:22.398
+Test Case 'BenchmarkKeyTests.testBenchmarkKeySignsPayments' passed (0.002 seconds)
+Test Suite 'BenchmarkKeyTests' passed at 2026-12-09 22:52:22.400
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'DeviceKeyTests' started at 2026-12-09 22:52:22.400
+Test Case 'DeviceKeyTests.testCorruptedRecord' started at 2026-12-09 22:52:22.400
+Test Case 'DeviceKeyTests.testCorruptedRecord' passed (0.0 seconds)
+Test Case 'DeviceKeyTests.testCreateLoadDelete' started at 2026-12-09 22:52:22.400
+Test Case 'DeviceKeyTests.testCreateLoadDelete' passed (0.101 seconds)
+Test Case 'DeviceKeyTests.testHighSIsNormalized' started at 2026-12-09 22:52:22.501
+Test Case 'DeviceKeyTests.testHighSIsNormalized' passed (0.001 seconds)
+Test Case 'DeviceKeyTests.testSoftwareKeyOnlyWhenAllowed' started at 2026-12-09 22:52:22.502
+Test Case 'DeviceKeyTests.testSoftwareKeyOnlyWhenAllowed' passed (0.001 seconds)
+Test Suite 'DeviceKeyTests' passed at 2026-12-09 22:52:22.502
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.103 (0.103) seconds
+Test Suite 'QRCodeTests' started at 2026-12-09 22:52:22.502
+Test Case 'QRCodeTests.testParseKinds' started at 2026-12-09 22:52:22.503
+Test Case 'QRCodeTests.testParseKinds' passed (0.001 seconds)
+Test Case 'QRCodeTests.testPayeeContentMatchesReference' started at 2026-12-09 22:52:22.503
+Test Case 'QRCodeTests.testPayeeContentMatchesReference' passed (0.0 seconds)
+Test Suite 'QRCodeTests' passed at 2026-12-09 22:52:22.504
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'QRScanFilterTests' started at 2026-12-09 22:52:22.504
+Test Case 'QRScanFilterTests.testAcceptsExpectedKind' started at 2026-12-09 22:52:22.504
+Test Case 'QRScanFilterTests.testAcceptsExpectedKind' passed (0.0 seconds)
+Test Case 'QRScanFilterTests.testRejectsForeignCodes' started at 2026-12-09 22:52:22.504
+Test Case 'QRScanFilterTests.testRejectsForeignCodes' passed (0.0 seconds)
+Test Case 'QRScanFilterTests.testRejectsWrongKindOnce' started at 2026-12-09 22:52:22.504
+Test Case 'QRScanFilterTests.testRejectsWrongKindOnce' passed (0.0 seconds)
+Test Suite 'QRScanFilterTests' passed at 2026-12-09 22:52:22.504
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'AccountSummaryTests' started at 2026-12-09 22:52:22.504
+Test Case 'AccountSummaryTests.testExpiredAndEmpty' started at 2026-12-09 22:52:22.504
+Test Case 'AccountSummaryTests.testExpiredAndEmpty' passed (0.001 seconds)
+Test Case 'AccountSummaryTests.testSummaryAndStatuses' started at 2026-12-09 22:52:22.505
+Test Case 'AccountSummaryTests.testSummaryAndStatuses' passed (0.002 seconds)
+Test Suite 'AccountSummaryTests' passed at 2026-12-09 22:52:22.507
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'JournalTests' started at 2026-12-09 22:52:22.507
+Test Case 'JournalTests.testAppendReadAndChain' started at 2026-12-09 22:52:22.507
+Test Case 'JournalTests.testAppendReadAndChain' passed (0.103 seconds)
+Test Case 'JournalTests.testDuplicateIndexRejected' started at 2026-12-09 22:52:22.611
+Test Case 'JournalTests.testDuplicateIndexRejected' passed (0.0 seconds)
+Test Case 'JournalTests.testIncomingNeedsCertificateAndTamperDetected' started at 2026-12-09 22:52:22.611
+Test Case 'JournalTests.testIncomingNeedsCertificateAndTamperDetected' passed (0.001 seconds)
+Test Suite 'JournalTests' passed at 2026-12-09 22:52:22.612
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.105 (0.105) seconds
+Test Suite 'PayerTests' started at 2026-12-09 22:52:22.612
+Test Case 'PayerTests.testInterruptedPaymentShowsSameCode' started at 2026-12-09 22:52:22.612
+Test Case 'PayerTests.testInterruptedPaymentShowsSameCode' passed (0.001 seconds)
+Test Case 'PayerTests.testLegacyPayerStateDecodes' started at 2026-12-09 22:52:22.613
+Test Case 'PayerTests.testLegacyPayerStateDecodes' passed (0.001 seconds)
+Test Case 'PayerTests.testLegacyPendingUnderOldCertificateIsDropped' started at 2026-12-09 22:52:22.614
+Test Case 'PayerTests.testLegacyPendingUnderOldCertificateIsDropped' passed (0.102 seconds)
+Test Case 'PayerTests.testPaymentIsJournaledAndAcceptedByPayee' started at 2026-12-09 22:52:22.716
+Test Case 'PayerTests.testPaymentIsJournaledAndAcceptedByPayee' passed (0.002 seconds)
+Test Case 'PayerTests.testPaymentsOfPreviousParticipantAreIgnored' started at 2026-12-09 22:52:22.718
+Test Case 'PayerTests.testPaymentsOfPreviousParticipantAreIgnored' passed (0.002 seconds)
+Test Case 'PayerTests.testPendingSurvivesCertificateRenewal' started at 2026-12-09 22:52:22.719
+Test Case 'PayerTests.testPendingSurvivesCertificateRenewal' passed (0.001 seconds)
+Test Case 'PayerTests.testRecordRejectsStaleTransaction' started at 2026-12-09 22:52:22.721
+Test Case 'PayerTests.testRecordRejectsStaleTransaction' passed (0.001 seconds)
+Test Case 'PayerTests.testRefusalsHappenBeforeSigning' started at 2026-12-09 22:52:22.722
+Test Case 'PayerTests.testRefusalsHappenBeforeSigning' passed (0.0 seconds)
+Test Case 'PayerTests.testUserDefaultsStateRoundTrip' started at 2026-12-09 22:52:22.722
+Test Case 'PayerTests.testUserDefaultsStateRoundTrip' passed (0.102 seconds)
+Test Suite 'PayerTests' passed at 2026-12-09 22:52:22.823
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.211 (0.211) seconds
+Test Suite 'ReceiverTests' started at 2026-12-09 22:52:22.824
+Test Case 'ReceiverTests.testAcceptsAndJournalsBeforeReturning' started at 2026-12-09 22:52:22.824
+Test Case 'ReceiverTests.testAcceptsAndJournalsBeforeReturning' passed (0.001 seconds)
+Test Case 'ReceiverTests.testRejectionsWithReasons' started at 2026-12-09 22:52:22.825
+Test Case 'ReceiverTests.testRejectionsWithReasons' passed (0.102 seconds)
+Test Case 'ReceiverTests.testRepeatIsRejected' started at 2026-12-09 22:52:22.926
+Test Case 'ReceiverTests.testRepeatIsRejected' passed (0.001 seconds)
+Test Case 'ReceiverTests.testSecondPaymentFromSamePayerFollowsChain' started at 2026-12-09 22:52:22.928
+Test Case 'ReceiverTests.testSecondPaymentFromSamePayerFollowsChain' passed (0.002 seconds)
+Test Suite 'ReceiverTests' passed at 2026-12-09 22:52:22.930
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.106 (0.106) seconds
+Test Suite 'debug.xctest' passed at 2026-12-09 22:52:22.930
+	 Executed 59 tests, with 0 failures (0 unexpected) in 1.095 (1.095) seconds
+Test Suite 'All tests' passed at 2026-12-09 22:52:22.930
+	 Executed 59 tests, with 0 failures (0 unexpected) in 1.095 (1.095) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.0.3 (18c42c19cac3faf)
+✔ Test run with 0 tests passed after 0.001 seconds.

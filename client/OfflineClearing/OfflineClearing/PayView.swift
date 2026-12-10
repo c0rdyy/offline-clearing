@@ -177,6 +177,7 @@ struct PayView: View {
 
         busy = true
         message = ""
+        let started = ContinuousClock.now  // замер D2: «Подписать» → QR-код, с Face ID
         let certificate = payer.certificate
         let box = Unchecked(payer)
         // Подпись ждет Face ID / Touch ID, поэтому не на главном потоке; журнал
@@ -197,6 +198,7 @@ struct PayView: View {
                     available = try? box.value.available()
                     AppJournal.notifyChanged()
                     show(.code(payment))
+                    AppTimings.save(AppTimings.seconds(since: started), for: AppTimings.signKey)
                 } catch let error as PaymentError {
                     message = error.message
                 } catch {
