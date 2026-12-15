@@ -76,6 +76,8 @@ struct AutoSyncSection: View {
                                                       profiles: AppProfile.store, paymentKey: paymentKey,
                                                       syncKeys: AppKeys.syncManager)
                 onEnabled(updated)
+                // Сразу отправить журнал уже новым ключом, без Face ID.
+                await AppSyncController.shared.automatic(.foreground)
             } catch {
                 self.error = "\(error)"
             }

@@ -1,6 +1,7 @@
 // Экран «Журнал» (US-5, этап C9): входящие и исходящие платежи, новые сверху,
 // с суммой, контрагентом (короткий код), временем и статусом. Внизу — проверка
-// цепочки entry_hash всего журнала.
+// цепочки entry_hash всего журнала. Потянуть список вниз — ручная синхронизация
+// (В7, этап E8).
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
@@ -12,9 +13,16 @@ struct JournalView: View {
     @State private var items: [JournalItem] = []
     @State private var chain = ""
     @State private var chainOK = true
+    /// Ошибка ручной синхронизации (автоматическая сетевые ошибки не показывает).
+    @State private var syncError = ""
 
     var body: some View {
         List {
+            if !syncError.isEmpty {
+                Label(syncError, systemImage: "xmark.octagon.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
             if items.isEmpty {
                 Text("Записей пока нет").foregroundStyle(.secondary)
             }
@@ -32,7 +40,8 @@ struct JournalView: View {
         }
         .navigationTitle("Журнал")
         .onAppear(perform: load)
-        .refreshable { load() }
+        .refreshable { await syncNow() }
+        .onReceive(NotificationCenter.default.publisher(for: .journalChanged)) { _ in load() }
     }
 
     private func row(_ item: JournalItem) -> some View {
@@ -62,6 +71,17 @@ struct JournalView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Потянуть вниз: синхронизироваться вручную и показать новые статусы.
+    private func syncNow() async {
+        switch await AppSyncController.shared.manual() {
+        case let .networkError(message, _)?, let .attention(message)?:
+            syncError = message
+        default:
+            syncError = ""
+        }
+        load()
     }
 
     private func load() {

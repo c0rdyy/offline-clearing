@@ -1,8 +1,11 @@
 // Главный экран (docs/05_Клиент.md, раздел 2; US-5; этап C9). До регистрации —
 // форма регистрации. После — остаток лимита, срок сертификата, время последней
 // синхронизации, число несинхронизированных записей и кнопки «Оплатить»,
-// «Получить», «Журнал», «Синхронизировать». Без ключа синхронизации — предложение
-// «Включить автосинхронизацию» (этап E6). Проверки этапов C1–C6 — в «Служебном».
+// «Получить», «Журнал», «Профиль». Без ключа синхронизации — предложение
+// «Включить автосинхронизацию» (этап E6). Вместо кнопки «Синхронизировать» —
+// строка состояния автосинхронизации и баннер ошибок, которые требуют человека
+// (этап E8); ручная синхронизация — в журнале и профиле. Проверки этапов C1–C6 —
+// в «Служебном».
 import SwiftUI
 import Combine
 import ClearingProtocol
@@ -27,6 +30,7 @@ struct ContentView: View {
         NavigationStack {
             List {
                 if let profile {
+                    attentionSection
                     summarySection(profile)
                     if !autoSyncEnabled {
                         AutoSyncSection(profile: profile) { updated in
@@ -72,7 +76,12 @@ struct ContentView: View {
         .onChange(of: profile) { reload() }
         // На macOS при возврате с экрана оплаты onAppear не вызывается снова:
         // сводку пересчитываем по уведомлению об изменении журнала.
-        .onReceive(NotificationCenter.default.publisher(for: .journalChanged)) { _ in reload() }
+        // Автосинхронизация тоже сообщает об изменении журнала: новый сертификат лежит в профиле.
+        .onReceive(NotificationCenter.default.publisher(for: .journalChanged)) { _ in
+            let fresh = AppProfile.load()
+            if fresh != profile { profile = fresh }
+            reload()
+        }
     }
 
     // MARK: Разделы
@@ -95,7 +104,7 @@ struct ContentView: View {
                     Text(summary.timeLeftText).foregroundStyle(certificateColor(summary))
                 }
                 LabeledContent("Действует до", value: date(summary.validUntil))
-                LabeledContent("Синхронизация", value: summary.lastSyncAt.map(date) ?? "еще не было")
+                syncStatusRow
                 LabeledContent("Не синхронизировано") {
                     Text("\(summary.unsyncedCount)")
                         .foregroundStyle(summary.unsyncedCount > 0 ? Color.orange : Color.secondary)
@@ -110,6 +119,47 @@ struct ContentView: View {
                 }
             } else if !summaryError.isEmpty {
                 Label(summaryError, systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+            }
+        }
+    }
+
+    /// Строка состояния синхронизации; без ключа синхронизации — время последней ручной.
+    private var syncStatusRow: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let sync = AppSyncController.shared
+            HStack(spacing: 8) {
+                if sync.state.running {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: sync.state.offline ? "wifi.slash" : "checkmark.icloud")
+                        .foregroundStyle(sync.state.offline ? Color.orange : Color.secondary)
+                }
+                Text(autoSyncEnabled ? sync.statusText(now: context.date)
+                                     : "Синхронизация вручную: " + lastManualSync)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var lastManualSync: String {
+        summary?.lastSyncAt.map(date) ?? "еще не было"
+    }
+
+    /// Баннер ошибки, которая требует человека (журнал не совпадает, участник приостановлен).
+    @ViewBuilder
+    private var attentionSection: some View {
+        if let message = AppSyncController.shared.state.attention {
+            Section {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                Button("Повторить синхронизацию") {
+                    Task { await AppSyncController.shared.manual() }
+                }
+                .disabled(AppSyncController.shared.state.running)
+            } footer: {
+                Text("Автосинхронизация остановлена до устранения причины. Если ошибка повторяется, "
+                     + "обратитесь к оператору узла.")
             }
         }
     }
@@ -131,13 +181,6 @@ struct ContentView: View {
                 JournalView(profile: profile)
             } label: {
                 Label("Журнал", systemImage: "list.bullet.rectangle")
-            }
-            NavigationLink {
-                SyncView(profile: profile) { updated in
-                    self.profile = updated
-                }
-            } label: {
-                Label("Синхронизировать", systemImage: "arrow.triangle.2.circlepath")
             }
             NavigationLink {
                 ProfileView(profile: profile) { updated in

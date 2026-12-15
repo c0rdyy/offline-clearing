@@ -114,17 +114,17 @@ public final class AutoSync {
     }
 
     /// Изменилось состояние (строка на главном экране, баннер).
-    public var onStateChange: ((State) -> Void)?
+    public var onStateChange: (@MainActor (State) -> Void)?
     /// Новая ошибка, которая требует человека: показать уведомление. Одна и та же ошибка
     /// подряд не уведомляет повторно.
-    public var onAttention: ((String) -> Void)?
+    public var onAttention: (@MainActor (String) -> Void)?
 
     private let config: Config
     private let sync: @MainActor () async throws -> SyncOutcome
     private let hasUnsyncedEntries: @MainActor () -> Bool
     private let now: () -> TimeInterval
     private let random: () -> Double
-    private let scheduleRetry: (TimeInterval) -> Void
+    private let scheduleRetry: @MainActor (TimeInterval) -> Void
     /// Самый сильный повод, пришедший во время синхронизации.
     private var pending: SyncTrigger?
     /// Последняя ошибка, о которой уже уведомили.
@@ -141,7 +141,7 @@ public final class AutoSync {
                 hasUnsyncedEntries: @escaping @MainActor () -> Bool,
                 now: @escaping () -> TimeInterval = { Date().timeIntervalSince1970 },
                 random: @escaping () -> Double = { Double.random(in: 0..<1) },
-                scheduleRetry: @escaping (TimeInterval) -> Void) {
+                scheduleRetry: @escaping @MainActor (TimeInterval) -> Void) {
         self.config = config
         self.sync = sync
         self.hasUnsyncedEntries = hasUnsyncedEntries
@@ -258,5 +258,46 @@ public final class AutoSync {
             // ошибка журнала на устройстве: повтор того же запроса не поможет.
             return .attention
         }
+    }
+}
+
+// MARK: - Строка состояния на главном экране
+
+extension AutoSync.State {
+    /// Строка состояния синхронизации (docs/10, п. 3.2): «Синхронизировано 2 мин назад»,
+    /// «Нет связи с узлом, последняя синхронизация вчера в 18:40». Сетевые ошибки
+    /// видны только так, без сообщений об ошибке.
+    public func statusText(now: Date = Date(), calendar: Calendar = .current) -> String {
+        if running { return "Синхронизация…" }
+        let when = lastSuccessAt.map {
+            Self.describe(Date(timeIntervalSince1970: $0), now: now, calendar: calendar)
+        }
+        if offline {
+            return when.map { "Нет связи с узлом, последняя синхронизация \($0)" }
+                ?? "Нет связи с узлом, синхронизаций еще не было"
+        }
+        return when.map { "Синхронизировано \($0)" } ?? "Синхронизаций еще не было"
+    }
+
+    private static let months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля",
+                                 "августа", "сентября", "октября", "ноября", "декабря"]
+
+    /// «только что», «5 мин назад», «сегодня в 9:05», «вчера в 18:40», «14 декабря в 18:40».
+    static func describe(_ date: Date, now: Date, calendar: Calendar) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 60 { return "только что" }
+        if seconds < 3_600 { return "\(Int(seconds / 60)) мин назад" }
+        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        let time = String(format: "%d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        if calendar.isDate(date, inSameDayAs: now) { return "сегодня в \(time)" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday) {
+            return "вчера в \(time)"
+        }
+        var day = "\(parts.day ?? 1) \(months[max(0, min(11, (parts.month ?? 1) - 1))])"
+        if parts.year != calendar.component(.year, from: now), let year = parts.year {
+            day += " \(year)"
+        }
+        return "\(day) в \(time)"
     }
 }

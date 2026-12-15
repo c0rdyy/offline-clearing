@@ -4,9 +4,16 @@ import SwiftUI
 
 @main
 struct OfflineClearingApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .task { AppSyncController.shared.start() }
+                // Запуск и возврат на передний план — поводы автосинхронизации (этап E8).
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    if phase == .active { AppSyncController.shared.sceneBecameActive() }
+                }
         }
         #if os(macOS)
         .defaultSize(width: 480, height: 640)

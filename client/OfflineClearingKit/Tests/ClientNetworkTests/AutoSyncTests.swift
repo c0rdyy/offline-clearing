@@ -349,6 +349,43 @@ final class AutoSyncTests: XCTestCase {
         XCTAssertEqual(states.last?.offline, true)
         XCTAssertEqual(states.last?.lastSuccessAt, clock - 120, "время последней успешной сохраняется")
     }
+
+    // MARK: Текст строки состояния
+
+    func testStatusText() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Moscow")!
+        // 16 декабря 2026, 01:30 по Москве.
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 1, minute: 30))!
+        func at(_ day: Int, _ hour: Int, _ minute: Int, year: Int = 2026, month: Int = 12) -> TimeInterval {
+            calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour,
+                                               minute: minute))!.timeIntervalSince1970
+        }
+        var state = AutoSync.State()
+        XCTAssertEqual(state.statusText(now: now, calendar: calendar), "Синхронизаций еще не было")
+        state.offline = true
+        XCTAssertEqual(state.statusText(now: now, calendar: calendar), "Нет связи с узлом, синхронизаций еще не было")
+        state.offline = false
+
+        state.lastSuccessAt = now.timeIntervalSince1970 - 20
+        XCTAssertEqual(state.statusText(now: now, calendar: calendar), "Синхронизировано только что")
+        state.lastSuccessAt = now.timeIntervalSince1970 - 125
+        XCTAssertEqual(state.statusText(now: now, calendar: calendar), "Синхронизировано 2 мин назад")
+        state.lastSuccessAt = at(16, 0, 5)
+        XCTAssertEqual(state.statusText(now: now, calendar: calendar), "Синхронизировано сегодня в 0:05")
+        state.lastSuccessAt = at(15, 18, 40)
+        state.offline = true
+        XCTAssertEqual(state.statusText(now: now, calendar: calendar),
+                       "Нет связи с узлом, последняя синхронизация вчера в 18:40")
+        state.lastSuccessAt = at(9, 8, 7)
+        XCTAssertEqual(state.statusText(now: now, calendar: calendar),
+                       "Нет связи с узлом, последняя синхронизация 9 декабря в 8:07")
+        state.lastSuccessAt = at(30, 23, 59, year: 2025, month: 11)
+        XCTAssertEqual(state.statusText(now: now, calendar: calendar),
+                       "Нет связи с узлом, последняя синхронизация 30 ноября 2025 в 23:59")
+        state.running = true
+        XCTAssertEqual(state.statusText(now: now, calendar: calendar), "Синхронизация…")
+    }
 }
 
 // MARK: - Одновременная оплата и синхронизация
