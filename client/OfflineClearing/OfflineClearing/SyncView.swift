@@ -1,7 +1,8 @@
 // Экран «Синхронизация» (docs/05_Клиент.md, раздел 2; US-6; этап C10): ход передачи
 // журнала, квитанция узла, новый сертификат, отчет о последнем клиринге.
-// Нужна сеть и узел; одна подпись запроса — одно подтверждение Face ID / Touch ID
-// на каждый пакет до 500 записей.
+// Нужна сеть и узел. Запросы подписывает ключ синхронизации без подтверждения
+// (этап E6); если его нет, ключ платежей, как в MVP: одно подтверждение
+// Face ID / Touch ID на каждый пакет до 500 записей.
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
@@ -122,15 +123,25 @@ struct SyncView: View {
             refresh()
         }
         do {
-            guard let key = try AppKeys.manager.load() else {
+            let current = AppProfile.load() ?? profile
+            guard let key = try AppSync.requestKey(for: current) else {
                 error = "Ключ устройства не найден"
                 return
             }
             let synchronizer = Synchronizer(transport: NodeClient(baseURL: profile.nodeURL),
                                             journal: try AppJournal.journal(), profiles: AppProfile.store,
                                             state: AppJournal.syncState)
-            let result = try await synchronizer.run(profile: AppProfile.load() ?? profile, signer: key,
+            let result: SyncOutcome
+            do {
+                result = try await synchronizer.run(profile: current, key: key, now: AppJournal.now)
+            } catch let failure as NodeClientError where key.kind == .sync && failure.code == "sync_key_not_set" {
+                // Узел не знает ключа синхронизации (например, база узла восстановлена из копии):
+                // повторить ключом платежей и снова предложить включение на главном экране.
+                guard let paymentKey = try AppKeys.manager.load() else { throw failure }
+                if let updated = AppSync.forgetSyncKey() { onProfileUpdated(updated) }
+                result = try await synchronizer.run(profile: current, key: .payment(paymentKey),
                                                     now: AppJournal.now)
+            }
             outcome = result
             if let updated = AppProfile.load() { onProfileUpdated(updated) }
             AppJournal.notifyChanged()

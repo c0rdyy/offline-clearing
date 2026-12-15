@@ -1,7 +1,8 @@
 // Главный экран (docs/05_Клиент.md, раздел 2; US-5; этап C9). До регистрации —
 // форма регистрации. После — остаток лимита, срок сертификата, время последней
 // синхронизации, число несинхронизированных записей и кнопки «Оплатить»,
-// «Получить», «Журнал», «Синхронизировать». Проверки этапов C1–C6 — в «Служебном».
+// «Получить», «Журнал», «Синхронизировать». Без ключа синхронизации — предложение
+// «Включить автосинхронизацию» (этап E6). Проверки этапов C1–C6 — в «Служебном».
 import SwiftUI
 import Combine
 import ClearingProtocol
@@ -14,6 +15,8 @@ struct ContentView: View {
     @State private var installNotice: String? = AppProfile.installCheck
     @State private var summary: AccountSummary?
     @State private var summaryError = ""
+    /// Ключ синхронизации привязан и есть на устройстве: предложение включения не нужно.
+    @State private var autoSyncEnabled = true
     /// Незавершенная оплата при запуске (US-4) и переход к ее коду.
     @State private var pending: OutgoingPayment?
     @State private var askPending = false
@@ -25,6 +28,11 @@ struct ContentView: View {
             List {
                 if let profile {
                     summarySection(profile)
+                    if !autoSyncEnabled {
+                        AutoSyncSection(profile: profile) { updated in
+                            self.profile = updated
+                        }
+                    }
                     actions(profile)
                 } else {
                     RegistrationSection(profile: $profile)
@@ -148,6 +156,7 @@ struct ContentView: View {
             summary = nil
             return
         }
+        autoSyncEnabled = AppSync.enabled(for: profile)
         do {
             summary = try AccountSummary.make(journal: try AppJournal.journal(),
                                               certificate: try profile.parsedCertificate(),

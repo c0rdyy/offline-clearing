@@ -23,6 +23,7 @@ enum AppProfile {
             let journalIsEmpty = try AppJournal.journal().lastRecord() == nil
             let removed = try InstallCheck.run(defaults: .standard, journalIsEmpty: journalIsEmpty,
                                                profiles: store, keys: AppKeys.manager)
+            // InstallCheck удаляет и ключ синхронизации: он лежит рядом с ключом платежей.
             return removed
                 ? "Приложение было переустановлено, журнал прежней установки не сохранился. "
                     + "Чтобы номера платежей не начались заново, прежняя регистрация удалена. "
@@ -89,7 +90,9 @@ struct RegistrationSection: View {
             Text("Регистрация")
         } footer: {
             Text("Код выдает оператор узла вместе с открытием счета. Резерв переводится со счета, "
-                 + "и в его пределах можно платить без сети. Подпись запроса подтверждается Face ID или Touch ID.")
+                 + "и в его пределах можно платить без сети. Подпись запроса подтверждается Face ID или Touch ID "
+                 + "один раз: вместе с ключом платежей регистрируется ключ синхронизации, и журнал дальше "
+                 + "уходит на узел без подтверждения.")
         }
     }
 
@@ -108,7 +111,7 @@ struct RegistrationSection: View {
             }
             LabeledContent("Узел", value: profile.nodeURL.host ?? profile.nodeURL.absoluteString)
             Button("Сбросить регистрацию", role: .destructive) { confirmReset = true }
-                .confirmationDialog("Удалить профиль и ключ устройства?", isPresented: $confirmReset) {
+                .confirmationDialog("Удалить профиль и ключи устройства?", isPresented: $confirmReset) {
                     Button("Удалить", role: .destructive, action: reset)
                 } message: {
                     Text("Участник останется на узле. Для новой регистрации нужен новый код от оператора. "
@@ -132,6 +135,7 @@ struct RegistrationSection: View {
         Task {
             do {
                 let result = try await registerParticipant(client: NodeClient(baseURL: url), keys: AppKeys.manager,
+                                                           syncKeys: AppKeys.syncManager,
                                                            profiles: AppProfile.store, name: name, code: code,
                                                            reserveAmount: amount)
                 profile = result
@@ -157,8 +161,7 @@ struct RegistrationSection: View {
                      + "иначе эти платежи не дойдут до узла", failed: true)
                 return
             }
-            try AppProfile.store.delete()
-            try AppKeys.manager.delete()
+            try deleteRegistration(profiles: AppProfile.store, keys: AppKeys.manager, syncKeys: AppKeys.syncManager)
             profile = nil
             show("Регистрация сброшена", failed: false)
         } catch {
