@@ -11,6 +11,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -62,6 +63,18 @@ def database_url_from_env() -> str:
     name = os.environ.get("DB_NAME", "clearing")
     user = os.environ.get("DB_USER", "clearing_app")
     return f"postgresql+psycopg://{quote(user)}:{quote(password, safe='')}@{host}:{port}/{name}"
+
+
+DEFAULT_NODE_TZ = "Europe/Moscow"
+
+
+def node_timezone() -> ZoneInfo:
+    """Часовой пояс узла для расписания клиринга (NODE_TZ, по умолчанию Europe/Moscow)."""
+    name = os.environ.get("NODE_TZ", DEFAULT_NODE_TZ)
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise ConfigError(f"неизвестный часовой пояс NODE_TZ={name}") from exc
 
 
 def load_settings() -> Settings:

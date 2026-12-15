@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
@@ -33,35 +34,68 @@ class Position:
 
 
 def run_clearing(db: Session, admin_id: uuid.UUID | None) -> m.ClearingRun:
-    now = clock.now_dt()
+    """Ручной запуск администратором (US-11)."""
     with db.begin():
-        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": CLEARING_LOCK})
-        run = m.ClearingRun(started_by=admin_id, started_at=now, status="running", tx_count=0, total_amount=0)
-        db.add(run)
-        db.flush()
+        _lock(db)
+        return _run(db, admin_id, m.ClearingTrigger.manual, None)
 
-        # Одной командой отмечаем транзакции сеанса. Транзакции, сохраненные
-        # параллельной синхронизацией после этого момента, войдут в следующий сеанс.
-        tx_count = db.execute(
-            update(m.Transaction).where(m.Transaction.cleared_run_id.is_(None)).values(cleared_run_id=run.id)
-        ).rowcount
 
-        positions = _positions(db, run.id)
-        if sum(p.net for p in positions.values()) != 0:
-            raise ServiceError("clearing_unbalanced", "Сумма нетто-позиций не равна нулю, сеанс отменен", status_code=500)
+def run_scheduled(db: Session, slot: datetime) -> tuple[str, m.ClearingRun | None]:
+    """Запуск по расписанию за слот slot (docs/10, п. 4.3).
 
-        _execute(db, run.id, positions)
-        for debtor, creditor, amount in transfers(positions.values()):
-            db.add(m.ClearingTransfer(run_id=run.id, debtor_id=debtor, creditor_id=creditor, amount=amount))
-        for p in positions.values():
-            db.add(m.ClearingPosition(run_id=run.id, participant_id=p.participant_id, paid=p.paid,
-                                      received=p.received, net=p.net))
+    Возвращает ("ran", сеанс), ("done", сеанс), если за этот слот сеанс уже был
+    (второй планировщик или повторная проверка), или ("empty", None), если
+    исполнять нечего: пустые сеансы не создаются (решение В5).
+    Под той же блокировкой, что и ручной запуск, поэтому они не мешают друг другу.
+    """
+    with db.begin():
+        _lock(db)
+        existing = db.scalar(select(m.ClearingRun).where(m.ClearingRun.scheduled_for == slot))
+        if existing is not None:
+            return "done", existing
+        pending = db.scalar(select(m.Transaction.tx_hash).where(m.Transaction.cleared_run_id.is_(None)).limit(1))
+        if pending is None:
+            return "empty", None
+        return "ran", _run(db, None, m.ClearingTrigger.scheduled, slot)
 
-        run.tx_count = tx_count
-        run.total_amount = sum(p.paid for p in positions.values())
-        run.finished_at = clock.now_dt()
-        run.status = "finished"
-        audit.record(db, admin_id, "clearing_run", run_id=run.id, tx_count=tx_count, total_amount=run.total_amount)
+
+def _lock(db: Session) -> None:
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": CLEARING_LOCK})
+
+
+def _run(db: Session, admin_id: uuid.UUID | None, trigger: m.ClearingTrigger, slot: datetime | None) -> m.ClearingRun:
+    """Сеанс клиринга внутри уже открытой транзакции под блокировкой."""
+    now = clock.now_dt()
+    run = m.ClearingRun(started_by=admin_id, started_at=now, status="running", tx_count=0, total_amount=0,
+                        trigger=trigger, scheduled_for=slot)
+    db.add(run)
+    db.flush()
+
+    # Одной командой отмечаем транзакции сеанса. Транзакции, сохраненные
+    # параллельной синхронизацией после этого момента, войдут в следующий сеанс.
+    tx_count = db.execute(
+        update(m.Transaction).where(m.Transaction.cleared_run_id.is_(None)).values(cleared_run_id=run.id)
+    ).rowcount
+
+    positions = _positions(db, run.id)
+    if sum(p.net for p in positions.values()) != 0:
+        raise ServiceError("clearing_unbalanced", "Сумма нетто-позиций не равна нулю, сеанс отменен", status_code=500)
+
+    _execute(db, run.id, positions)
+    for debtor, creditor, amount in transfers(positions.values()):
+        db.add(m.ClearingTransfer(run_id=run.id, debtor_id=debtor, creditor_id=creditor, amount=amount))
+    for p in positions.values():
+        db.add(m.ClearingPosition(run_id=run.id, participant_id=p.participant_id, paid=p.paid,
+                                  received=p.received, net=p.net))
+
+    run.tx_count = tx_count
+    run.total_amount = sum(p.paid for p in positions.values())
+    run.finished_at = clock.now_dt()
+    run.status = "finished"
+    details = {"run_id": run.id, "tx_count": tx_count, "total_amount": run.total_amount}
+    if trigger == m.ClearingTrigger.scheduled:
+        details.update(trigger="scheduled", slot=slot.isoformat())
+    audit.record(db, admin_id, "clearing_run", **details)
     return run
 
 
