@@ -35,7 +35,15 @@ def node_info(request: Request, db: Session = Depends(get_db)) -> dict:
         "node_public_key": base64.b64encode(crypto.public_key_bytes(settings.node_key)).decode(),
         "cert_validity_days": node_settings.cert_validity_days(db),
         "server_time": clock.now_ts(),
+        "next_clearing_at": next_clearing_ts(request, db),
     }
+
+
+def next_clearing_ts(request: Request, db: Session) -> int | None:
+    """Время следующего клиринга по расписанию (секунды Unix) или null, если расписание выключено."""
+    slot = node_settings.next_clearing_at(db, request.app.state.settings.node_tz, clock.now_dt())
+    db.rollback()
+    return clock.to_ts(slot) if slot else None
 
 
 @router.post("/challenges", response_model=schemas.ChallengeOut)
@@ -194,6 +202,7 @@ def sync(request: Request, signed: SignedRequest = Depends(signed_request), db: 
         "duplicates": result.duplicates,
         "rejected": [{"index": r.index, "code": r.code, "message": r.message} for r in result.rejected],
         "clearing_report": result.report,
+        "next_clearing_at": next_clearing_ts(request, db),
     }
 
 

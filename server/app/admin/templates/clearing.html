@@ -9,14 +9,24 @@
     <button type="submit">Запустить сеанс клиринга</button>
   </form>
 </div>
+<div class="card narrow">
+  <p>Расписание: <strong>{{ schedule.human }}</strong> (<a href="/admin/settings#schedule">изменить</a>)</p>
+  {% if next_at %}<p>Следующий запуск: <strong>{{ next_at|node_dt(tz) }}</strong> ({{ tz }})</p>{% endif %}
+  {% if failure %}
+  <p class="error">Последняя неудача: {{ failure.created_at|node_dt(tz) }}, слот {{ failure.details.slot|node_dt(tz) }},
+     попытка {{ failure.details.attempt }} из 3: {{ failure.details.error }}</p>
+  {% endif %}
+</div>
 <h2>Сеансы</h2>
 <table>
-  <tr><th>№</th><th>Начат</th><th>Завершен</th><th class="num">Транзакций</th><th class="num">Оборот</th><th>Статус</th></tr>
+  <tr><th>№</th><th>Начат</th><th>Завершен</th><th class="num">Транзакций</th><th class="num">Оборот</th><th>Источник</th><th>Статус</th></tr>
   {% for run in runs %}
   <tr><td><a href="/admin/clearing/{{ run.id }}">{{ run.id }}</a></td><td>{{ run.started_at|dt }}</td><td>{{ run.finished_at|dt }}</td>
-      <td class="num">{{ run.tx_count }}</td><td class="num">{{ run.total_amount|money }}</td><td>{{ "исполнен" if run.status == "finished" else run.status }}</td></tr>
+      <td class="num">{{ run.tx_count }}</td><td class="num">{{ run.total_amount|money }}</td>
+      <td>{% if run.trigger.value == "scheduled" %}по расписанию, слот {{ run.scheduled_for|node_dt(tz) }}{% else %}вручную{% endif %}</td>
+      <td>{{ "исполнен" if run.status == "finished" else run.status }}</td></tr>
   {% else %}
-  <tr><td colspan="6" class="muted">Сеансов еще не было</td></tr>
+  <tr><td colspan="7" class="muted">Сеансов еще не было</td></tr>
   {% endfor %}
 </table>
 {% endblock %}

@@ -125,3 +125,7 @@ python -m protocol.vectors # пересоздать тестовые векто�
 6. **Деньги только ключом платежей.** Регистрация, `/participants/sync-key` и
    `/reserve/top-up` с `X-Key: sync` отклоняются `403 payment_key_required` до проверки
    подписи, вызов при этом не гасится (угроза У19; проверка 6 в `server/acceptance/attacks.py`).
+7. **Следующий клиринг.** `GET /node` и ответ `/sync` содержат `next_clearing_at`:
+   время следующего запуска по расписанию в секундах Unix или `null`, если расписание
+   выключено. Расписание задает администратор в `/admin/settings`, сеансы проводит
+   контейнер `scheduler` (`python -m app.scheduler`).

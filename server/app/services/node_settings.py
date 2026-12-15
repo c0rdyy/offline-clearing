@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 
 from sqlalchemy.orm import Session
 
 from protocol.certificates import DEFAULT_VALIDITY_DAYS
 
+from .. import clock
 from ..db.models import Setting
 
 CERT_VALIDITY_DAYS = "cert_validity_days"
@@ -40,6 +41,7 @@ def set_cert_validity_days(db: Session, admin_id, days: int) -> None:
 # --- Расписание клиринга (docs/10, пп. 4.2–4.3) --------------------------------
 
 CLEARING_SCHEDULE = "clearing_schedule"
+CLEARING_SCHEDULE_SINCE = "clearing_schedule_since"  # время изменения расписания, секунды Unix
 MIN_INTERVAL, MAX_INTERVAL = 5, 1440
 MAX_DAILY_TIMES = 24
 
@@ -51,11 +53,15 @@ class Schedule:
     kind: off — только ручной запуск (как в MVP); every — каждые minutes минут,
     отсчет заново от полуночи каждых суток; daily — в указанные времена суток.
     Хранится в settings строкой: off, every:30, daily:03:00,15:00.
+    since — когда расписание задано: слоты раньше этого времени не считаются
+    пропущенными, иначе включение расписания сразу запускало бы сеанс за
+    слот, который прошел до включения.
     """
 
     kind: str = "off"
     minutes: int | None = None
     times: tuple[time, ...] = ()
+    since: datetime | None = None
 
     @property
     def text(self) -> str:
@@ -91,7 +97,7 @@ class Schedule:
 
     def last_slot(self, now: datetime, tz: tzinfo) -> datetime | None:
         """Последний слот, время которого уже наступило (now — время UTC с часовым поясом)."""
-        past = [s for s in self._around(now, tz) if s <= now]
+        past = [s for s in self._around(now, tz) if s <= now and (self.since is None or s >= self.since)]
         return past[-1] if past else None
 
     def next_slot(self, now: datetime, tz: tzinfo) -> datetime | None:
@@ -132,7 +138,11 @@ def parse_schedule(text: str) -> Schedule:
 def clearing_schedule(db: Session) -> Schedule:
     """Текущее расписание; по умолчанию выключено (решение В4)."""
     setting = db.get(Setting, CLEARING_SCHEDULE)
-    return parse_schedule(setting.value) if setting else Schedule()
+    if setting is None:
+        return Schedule()
+    since = db.get(Setting, CLEARING_SCHEDULE_SINCE)
+    schedule = parse_schedule(setting.value)
+    return replace(schedule, since=clock.to_dt(int(since.value))) if since else schedule
 
 
 def set_clearing_schedule(db: Session, admin_id, text: str) -> Schedule:
@@ -147,5 +157,15 @@ def set_clearing_schedule(db: Session, admin_id, text: str) -> Schedule:
             db.add(Setting(key=CLEARING_SCHEDULE, value=schedule.text))
         else:
             setting.value = schedule.text
+        since = db.get(Setting, CLEARING_SCHEDULE_SINCE, with_for_update=True)
+        if since is None:
+            db.add(Setting(key=CLEARING_SCHEDULE_SINCE, value=str(clock.now_ts())))
+        else:
+            since.value = str(clock.now_ts())
         audit.record(db, admin_id, "settings_changed", key=CLEARING_SCHEDULE, old=old, new=schedule.text)
     return schedule
+
+
+def next_clearing_at(db: Session, tz: tzinfo, now: datetime) -> datetime | None:
+    """Время следующего запуска по расписанию или None, если расписание выключено (docs/10, п. 4.5)."""
+    return clearing_schedule(db).next_slot(now, tz)

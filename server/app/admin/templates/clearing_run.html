@@ -2,7 +2,7 @@
 {% block title %}Сеанс {{ d.run.id }}{% endblock %}
 {% block content %}
 <h1>Сеанс клиринга № {{ d.run.id }}</h1>
-<p>Запущен {{ d.run.started_at|dt }}{% if d.started_by %} администратором {{ d.started_by }}{% endif %}, завершен {{ d.run.finished_at|dt }}.
+<p>Запущен {{ d.run.started_at|dt }}{% if d.started_by %} администратором {{ d.started_by }}{% elif d.run.trigger.value == "scheduled" %} по расписанию (слот {{ d.run.scheduled_for|dt }}){% endif %}, завершен {{ d.run.finished_at|dt }}.
    Исполнено транзакций: <strong>{{ d.run.tx_count }}</strong> на {{ d.run.total_amount|money }}.</p>
 
 <h2>Позиции участников</h2>

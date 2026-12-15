@@ -236,6 +236,19 @@ def test_two_schedulers_at_once(app, client, clock, db, pair):
     assert len(runs(db)) == 1
 
 
+def test_slot_before_enabling_is_not_missed(app, client, clock, db, pair, scheduler):
+    """Расписание включили в 12:01: слот 12:00 прошел до включения, первый сеанс в 12:05."""
+    at(clock, msk("11:50"))
+    payment(client, clock, pair)
+    at(clock, msk("12:01"))
+    set_schedule(app, "every:5")
+    assert scheduler.tick().action == "no_slot"
+    assert runs(db) == []
+    at(clock, msk("12:05:01"))
+    result = scheduler.tick()
+    assert (result.action, result.slot) == ("ran", msk("12:05"))
+
+
 def test_empty_slot_creates_no_run(app, client, clock, db, pair, scheduler):
     set_schedule(app, "every:5")
     at(clock, msk("12:05:02"))

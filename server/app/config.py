@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -17,6 +17,9 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 SECRETS_DIR = Path("/run/secrets")
+
+
+DEFAULT_NODE_TZ = "Europe/Moscow"
 
 
 class ConfigError(RuntimeError):
@@ -33,6 +36,8 @@ class Settings:
     login_max_attempts: int = 5
     login_lock_minutes: int = 15
     admin_session_minutes: int = 60
+    # Часовой пояс узла: в нем понимается расписание клиринга (NODE_TZ).
+    node_tz: ZoneInfo = field(default_factory=lambda: ZoneInfo(DEFAULT_NODE_TZ))
 
 
 def _read_secret(env_name: str, default_name: str) -> bytes:
@@ -65,9 +70,6 @@ def database_url_from_env() -> str:
     return f"postgresql+psycopg://{quote(user)}:{quote(password, safe='')}@{host}:{port}/{name}"
 
 
-DEFAULT_NODE_TZ = "Europe/Moscow"
-
-
 def node_timezone() -> ZoneInfo:
     """Часовой пояс узла для расписания клиринга (NODE_TZ, по умолчанию Europe/Moscow)."""
     name = os.environ.get("NODE_TZ", DEFAULT_NODE_TZ)
@@ -83,4 +85,5 @@ def load_settings() -> Settings:
         node_key=load_node_key(_read_secret("NODE_KEY_FILE", "node_key.pem")),
         jwt_secret=_read_secret("JWT_SECRET_FILE", "jwt_secret").strip(),
         cookie_secure=os.environ.get("COOKIE_SECURE", "1") != "0",
+        node_tz=node_timezone(),
     )
