@@ -15,7 +15,8 @@ import ClientNetwork
 struct ContentView: View {
     @State private var profile: ParticipantProfile? = AppProfile.load()
     /// Сообщение проверки после установки (прежняя регистрация удалена).
-    @State private var installNotice: String? = AppProfile.installCheck
+    @State private var installNotice: String? = AppProfile.takeInstallNotice()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var summary: AccountSummary?
     @State private var summaryError = ""
     /// Ключ синхронизации привязан и есть на устройстве: предложение включения не нужно.
@@ -74,6 +75,14 @@ struct ContentView: View {
             checkPending()
         }
         .onChange(of: profile) { reload() }
+        // Приложение могло запуститься в фоне на заблокированном iPhone (этап E9): тогда
+        // профиль и журнал не читались. После разблокировки прочитать их заново.
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            if installNotice == nil { installNotice = AppProfile.takeInstallNotice() }
+            let fresh = AppProfile.load()
+            if fresh != profile { profile = fresh } else { reload() }
+        }
         // На macOS при возврате с экрана оплаты onAppear не вызывается снова:
         // сводку пересчитываем по уведомлению об изменении журнала.
         // Автосинхронизация тоже сообщает об изменении журнала: новый сертификат лежит в профиле.

@@ -5,6 +5,8 @@
 // AutoSync (этап E7). Автоматические поводы работают только с ключом синхронизации:
 // без него приложение не просит Face ID само, синхронизация остается ручной.
 // Ручная синхронизация (В7) — потянуть вниз журнал и экран «Синхронизация» в профиле.
+// Пока приложение запущено, таймер забирает отчет через 2 минуты после клиринга по
+// расписанию; фоновые запуски — в BackgroundSync (этап E9).
 import Foundation
 import Network
 import Observation
@@ -39,6 +41,8 @@ final class AppSyncController {
     @ObservationIgnored private var auto: AutoSync?
     @ObservationIgnored private var participantId: UUID?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var clearingTask: Task<Void, Never>?
+    @ObservationIgnored private var clearingWakeupAt: Int64?
     @ObservationIgnored private var monitor: NWPathMonitor?
     @ObservationIgnored private var networkAvailable: Bool?
     @ObservationIgnored private var launched = false
@@ -61,6 +65,10 @@ final class AppSyncController {
         }
         monitor.start(queue: DispatchQueue(label: "ru.diplom.OfflineClearing.network"))
         self.monitor = monitor
+        scheduleClearingWakeup()
+        #if os(macOS)
+        BackgroundSync.startPeriodic()
+        #endif
     }
 
     /// Окно стало активным: первый раз — запуск, дальше — возврат на передний план.
@@ -159,7 +167,28 @@ final class AppSyncController {
         }
         lastOutcome = outcome
         AppJournal.notifyChanged()
+        scheduleClearingWakeup()
         return outcome
+    }
+
+    /// Пока приложение запущено: забрать отчет через 2 минуты после ближайшего клиринга
+    /// по расписанию (docs/10, п. 4.5). На iOS в фоне таймер стоит вместе с приложением,
+    /// там работает фоновая задача.
+    private func scheduleClearingWakeup() {
+        let clearingAt = AppJournal.syncState.load().nextClearingAt
+        guard clearingAt != clearingWakeupAt || clearingTask == nil else { return }
+        clearingTask?.cancel()
+        clearingTask = nil
+        clearingWakeupAt = clearingAt
+        guard let delay = BackgroundSyncPlan.delayUntilClearing(now: Date(), nextClearingAt: clearingAt) else {
+            return
+        }
+        clearingTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.clearingTask = nil
+            await self?.automatic(.afterClearing)
+        }
     }
 
     private func scheduleRetry(_ delay: TimeInterval) {

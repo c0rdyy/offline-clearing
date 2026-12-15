@@ -15,11 +15,17 @@ enum AppJournal {
         NotificationCenter.default.post(name: .journalChanged, object: nil)
     }
 
-    static let shared: Result<Journal, Error> = Result {
-        Journal(storage: try SwiftDataJournalStorage())
-    }
+    /// Открытый журнал. Неудачное открытие не запоминается: при запуске в фоне на
+    /// заблокированном iPhone файл журнала недоступен (класс защиты complete, этап E9),
+    /// а после разблокировки журнал должен открыться в том же процессе.
+    private static var opened: Journal?
 
-    static func journal() throws -> Journal { try shared.get() }
+    static func journal() throws -> Journal {
+        if let opened { return opened }
+        let journal = Journal(storage: try SwiftDataJournalStorage())
+        opened = journal
+        return journal
+    }
 
     static let payerState = UserDefaultsPayerStateStore()
 

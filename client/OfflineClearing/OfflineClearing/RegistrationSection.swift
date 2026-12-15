@@ -10,29 +10,43 @@ enum AppProfile {
     static let store = ProfileStore(store: KeychainStore())
 
     static func load() -> ParticipantProfile? {
-        _ = installCheck
+        runInstallCheck()
         return try? store.load()
     }
 
-    /// Один раз при запуске: удалить профиль, оставшийся в Keychain от удаленной
-    /// установки приложения (журнал при удалении пропал). Результат — сообщение
-    /// для главного экрана или nil.
-    static let installCheck: String? = {
+    /// Результат проверки после установки: nil — еще не проведена, .some(nil) — удалять
+    /// было нечего, .some(текст) — прежняя регистрация удалена.
+    private static var installResult: String??
+    private static var installNoticeTaken = false
+
+    /// Один раз за запуск: удалить профиль, оставшийся в Keychain от удаленной
+    /// установки приложения (журнал при удалении пропал). Если журнал или Keychain
+    /// недоступны (iPhone заблокирован при запуске в фоне, этап E9), ничего не удаляется
+    /// и проверка повторяется при следующем обращении к профилю.
+    private static func runInstallCheck() {
+        guard installResult == nil else { return }
         do {
-            // Журнал не открылся — ничего не удаляем: проверка повторится при следующем запуске.
             let journalIsEmpty = try AppJournal.journal().lastRecord() == nil
             let removed = try InstallCheck.run(defaults: .standard, journalIsEmpty: journalIsEmpty,
                                                profiles: store, keys: AppKeys.manager)
             // InstallCheck удаляет и ключ синхронизации: он лежит рядом с ключом платежей.
-            return removed
+            installResult = .some(removed
                 ? "Приложение было переустановлено, журнал прежней установки не сохранился. "
                     + "Чтобы номера платежей не начались заново, прежняя регистрация удалена. "
                     + "Получите у оператора новый код и зарегистрируйтесь снова."
-                : nil
+                : nil)
         } catch {
-            return "Не удалось проверить регистрацию после установки: \(error)"
+            installResult = nil
         }
-    }()
+    }
+
+    /// Сообщение проверки после установки для главного экрана; отдается один раз.
+    static func takeInstallNotice() -> String? {
+        runInstallCheck()
+        guard !installNoticeTaken, let result = installResult, let message = result else { return nil }
+        installNoticeTaken = true
+        return message
+    }
 
     static var defaultNodeAddress: String {
         #if os(macOS)

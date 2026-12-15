@@ -13,8 +13,18 @@ struct OfflineClearingApp: App {
                 // Запуск и возврат на передний план — поводы автосинхронизации (этап E8).
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     if phase == .active { AppSyncController.shared.sceneBecameActive() }
+                    #if os(iOS)
+                    // Ушли в фон: попросить iOS о фоновой синхронизации (этап E9).
+                    if phase == .background { BackgroundSync.schedule() }
+                    #endif
                 }
         }
+        #if os(iOS)
+        // Фоновая задача BGAppRefreshTask (этап E9); SwiftUI регистрирует ее при запуске.
+        .backgroundTask(.appRefresh(BackgroundSync.identifier)) {
+            await BackgroundSync.run()
+        }
+        #endif
         #if os(macOS)
         .defaultSize(width: 480, height: 640)
         #endif
