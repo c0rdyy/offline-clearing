@@ -8,6 +8,7 @@ import Foundation
 import Combine
 import AVFoundation
 import Vision
+import os
 import ClearingProtocol
 
 public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
@@ -36,6 +37,7 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
     private var filter: QRScanFilter
     private var active = false
     private var startedAt = Date()
+    private static let log = Logger(subsystem: "ru.diplom.OfflineClearing", category: "QRScanner")
 
     public init(expected: Set<QRKind> = [.payee, .transaction]) {
         filter = QRScanFilter(expected: expected)
@@ -140,14 +142,23 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
         switch filter.check(payloads) {
         case let .accepted(scanned, text):
             active = false
-            session.stopRunning()
             let elapsed = Date().timeIntervalSince(startedAt)
-            publish {
-                $0.result = scanned
-                $0.text = text
-                $0.seconds = elapsed
-                $0.hint = nil
-                $0.state = .found
+            // Камеру останавливаем не внутри обработчика кадра: stopRunning ждет
+            // полной остановки сессии, а вызов из делегата кадров на macOS может
+            // надолго задержать остановку. Отдельной задачей на той же очереди,
+            // после возврата из обработчика; кадры до нее отбрасываются (active).
+            queue.async {
+                let stopping = Date()
+                if self.session.isRunning { self.session.stopRunning() }
+                let stopped = Date().timeIntervalSince(stopping)
+                Self.log.info("Код распознан за \(elapsed, format: .fixed(precision: 2)) с, камера остановлена за \(stopped, format: .fixed(precision: 2)) с")
+                self.publish {
+                    $0.result = scanned
+                    $0.text = text
+                    $0.seconds = elapsed
+                    $0.hint = nil
+                    $0.state = .found
+                }
             }
         case let .rejected(reason):
             publish { $0.hint = reason }
