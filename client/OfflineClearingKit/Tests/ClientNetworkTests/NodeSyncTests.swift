@@ -1,6 +1,7 @@
 // Синхронизация с настоящим узлом (этап C10). Запускается, если заданы адрес узла
 // и два свежих кода регистрации:
 //   OC_NODE_URL=http://127.0.0.1:8000 OC_SYNC_CODES=ABCD2345,EFGH6789 swift test
+// Ключ синхронизации (этап E5) — еще два свежих кода в OC_SYNC_KEY_CODES.
 import Foundation
 import XCTest
 @testable import ClearingProtocol
@@ -124,6 +125,86 @@ final class NodeSyncTests: XCTestCase {
             XCTFail()
         } catch {
             XCTAssertEqual(error as? TopUpError, .invalidAmount)
+        }
+    }
+
+    /// Ключ синхронизации против настоящего узла: A регистрируется сразу с двумя ключами,
+    /// B — как в MVP и включает ключ позже. /sync проходит ключом синхронизации, сертификат
+    /// остается на ключе платежей, пополнение резерва этим ключом узел отклоняет.
+    func testSyncKeyAgainstNode() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let url = env["OC_NODE_URL"].flatMap(URL.init(string:)), !url.absoluteString.isEmpty else {
+            throw XCTSkip("OC_NODE_URL не задан")
+        }
+        let codes = (env["OC_SYNC_KEY_CODES"] ?? "").split(separator: ",").map(String.init)
+        try XCTSkipIf(codes.count < 2, "нужны два свежих кода в OC_SYNC_KEY_CODES")
+        let client = NodeClient(baseURL: url)
+
+        func keys() -> DeviceKeyManager {
+            let manager = DeviceKeyManager(store: InMemorySecretStore(), allowSoftwareKey: true)
+            manager.useSecureEnclave = false
+            return manager
+        }
+        let aKeys = keys(), bKeys = keys()
+        let aProfiles = ProfileStore(store: InMemorySecretStore()), bProfiles = ProfileStore(store: InMemorySecretStore())
+        let aProfile = try await registerParticipant(client: client, keys: aKeys, syncKeys: aKeys.syncKeys(),
+                                                     profiles: aProfiles, name: "А", code: codes[0],
+                                                     reserveAmount: 50_000)
+        let bProfile = try await registerParticipant(client: client, keys: bKeys, profiles: bProfiles, name: "Б",
+                                                     code: codes[1], reserveAmount: 10_000)
+        let aPayment = try XCTUnwrap(try aKeys.load()), bPayment = try XCTUnwrap(try bKeys.load())
+        let aSync = try XCTUnwrap(try loadSyncKey(for: aProfile, syncKeys: aKeys.syncKeys()))
+        XCTAssertNil(bProfile.syncPublicKey)
+
+        // A платит B без сети, B принимает.
+        let now = Int64(Date().timeIntervalSince1970)
+        let aJournal = Journal(storage: InMemoryJournalStorage()), bJournal = Journal(storage: InMemoryJournalStorage())
+        let payer = Payer(journal: aJournal, certificate: try aProfile.parsedCertificate(),
+                          state: InMemoryPayerStateStore())
+        let payment = try payer.pay(signer: aPayment, payee: PayeeCode(payeeId: bProfile.participantId, name: "Б"),
+                                    amount: 1_000, now: now)
+        payer.confirm(payment)
+        _ = try Receiver(journal: bJournal, ownId: bProfile.participantId, nodePublicKey: bProfile.nodePublicKey)
+            .accept(qr: payment.qr, now: now)
+
+        // A синхронизируется ключом синхронизации.
+        let aState = InMemorySyncStateStore()
+        let outA = try await Synchronizer(transport: client, journal: aJournal, profiles: aProfiles, state: aState)
+            .run(profile: aProfile, key: .sync(aSync))
+        XCTAssertEqual(outA.stored, 1)
+        XCTAssertEqual(outA.certificate?.publicKey, aPayment.publicKey)
+        XCTAssertTrue(try aJournal.records().allSatisfy { $0.status == .synced })
+
+        // У B ключ на узле еще не привязан: sync_key_not_set.
+        let bSyncKeys = bKeys.syncKeys()
+        let bStray = try bSyncKeys.create()
+        let bSync = Synchronizer(transport: client, journal: bJournal, profiles: bProfiles,
+                                 state: InMemorySyncStateStore())
+        do {
+            _ = try await bSync.run(profile: bProfile, key: .sync(bStray))
+            XCTFail("узел принял непривязанный ключ")
+        } catch let error as NodeClientError {
+            XCTAssertEqual(error.code, "sync_key_not_set")
+        }
+
+        // B включает автосинхронизацию: тот же ключ устройства привязывается на узле.
+        let bEnabled = try await enableSyncKey(client: client, profiles: bProfiles, paymentKey: bPayment,
+                                               syncKeys: bSyncKeys)
+        XCTAssertEqual(bEnabled.syncPublicKey, bStray.publicKey)
+        let outB = try await bSync.run(profile: bEnabled, key: .sync(try XCTUnwrap(
+            try loadSyncKey(for: bEnabled, syncKeys: bSyncKeys))))
+        XCTAssertEqual(outB.duplicates, 1, "транзакция уже пришла от A")
+        XCTAssertEqual(outB.certificate?.publicKey, bPayment.publicKey)
+
+        // Деньги только ключом платежей.
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        let body = try encoder.encode(TopUpRequest(participantId: aProfile.participantId, amount: 100))
+        do {
+            let _: TopUpResponse = try await client.sendSigned("reserve/top-up", body: body, key: .sync(aSync))
+            XCTFail("пополнение ключом синхронизации принято")
+        } catch let error as NodeClientError {
+            XCTAssertEqual(error.code, "payment_key_required")
         }
     }
 }

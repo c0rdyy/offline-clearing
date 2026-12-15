@@ -17,7 +17,9 @@ final class InstallCheckTests: XCTestCase {
         secrets = InMemorySecretStore()
         profiles = ProfileStore(store: secrets)
         keys = DeviceKeyManager(store: secrets, allowSoftwareKey: true)
+        keys.useSecureEnclave = false
         let key = try keys.create()
+        try keys.syncKeys().create()
         try profiles.save(ParticipantProfile(nodeURL: URL(string: "https://node")!, participantId: UUID(),
                                              name: "Аня", certificate: Data(count: Certificate.size),
                                              nodePublicKey: key.publicKey, registeredAt: 0))
@@ -27,11 +29,12 @@ final class InstallCheckTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    /// Новая установка с профилем из Keychain: профиль и ключ удаляются один раз.
+    /// Новая установка с профилем из Keychain: профиль и оба ключа удаляются один раз.
     func testFreshInstallRemovesStaleRegistration() throws {
         XCTAssertTrue(try InstallCheck.run(defaults: defaults, journalIsEmpty: true, profiles: profiles, keys: keys))
         XCTAssertNil(try profiles.load())
         XCTAssertNil(try keys.load())
+        XCTAssertNil(try keys.syncKeys().load())
         // Новая регистрация после метки больше не удаляется.
         _ = try keys.create()
         XCTAssertFalse(try InstallCheck.run(defaults: defaults, journalIsEmpty: true, profiles: profiles, keys: keys))
@@ -48,5 +51,6 @@ final class InstallCheckTests: XCTestCase {
         XCTAssertFalse(try InstallCheck.run(defaults: defaults, journalIsEmpty: true, profiles: profiles, keys: keys))
         XCTAssertNotNil(try profiles.load())
         XCTAssertNotNil(try keys.load())
+        XCTAssertNotNil(try keys.syncKeys().load())
     }
 }

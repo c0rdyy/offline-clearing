@@ -19,10 +19,14 @@ final class FakeNode: SyncTransport {
     var loseNextResponse = false
     var now: Int64 = 1_760_000_000
     var participant: (id: UUID, publicKey: Data, spendCap: Int64)?
+    var nextClearingAt: Int64?
+    /// Каким ключом подписан каждый запрос (X-Key).
+    var keys: [RequestKey.Kind] = []
     private var serial: UInt32 = 1
 
-    func sync(_ request: SyncRequest, signer: TransactionSigner) async throws -> SyncResponse {
+    func sync(_ request: SyncRequest, key requestKey: RequestKey) async throws -> SyncResponse {
         requests.append(request)
+        keys.append(requestKey.kind)
         let expected = Int64(entries.count)
         if request.fromIndex > expected {
             throw NodeClientError.syncGap(expectedFrom: expected, message: "Узел ожидает записи с \(expected)")
@@ -56,7 +60,7 @@ final class FakeNode: SyncTransport {
         return SyncResponse(receipt: .init(raw: try receipt.toBytes()), status: status,
                             statusMessage: status == "suspended" ? "Участник приостановлен" : nil,
                             certificate: certificate, stored: stored, duplicates: duplicates, rejected: [],
-                            clearingReport: report)
+                            clearingReport: report, nextClearingAt: nextClearingAt)
     }
 
     func issueCertificate(id: UUID, publicKey: Data, spendCap: Int64) throws -> Certificate {
@@ -213,6 +217,43 @@ final class SyncTests: XCTestCase {
             XCTAssertEqual(error, .receipt("подпись не принадлежит узлу"))
         }
         XCTAssertEqual(try journal.records().first?.status, .unsynced)
+    }
+
+    /// Ключ синхронизации (этап E5): запрос подписан им, а новый сертификат выдан на
+    /// ключ платежей из профиля и все равно принимается. Время следующего клиринга сохраняется.
+    @MainActor
+    func testSyncWithSyncKeyKeepsPaymentCertificate() async throws {
+        try pay(2)
+        node.nextClearingAt = node.now + 3_600
+        let syncKey = SoftwareSigner()
+        let outcome = try await synchronizer().run(profile: profile, key: .sync(syncKey))
+        XCTAssertEqual(node.keys, [.sync])
+        XCTAssertEqual(outcome.acceptedCount, 2)
+        let saved = try XCTUnwrap(try profiles.load()?.parsedCertificate())
+        XCTAssertEqual(saved.publicKey, key.publicKey)
+        XCTAssertGreaterThan(saved.serial, cert.serial)
+        XCTAssertEqual(outcome.nextClearingAt, node.now + 3_600)
+        XCTAssertEqual(state.load().nextClearingAt, node.now + 3_600)
+
+        // Ключ платежей, как в MVP; расписание выключили — время пропадает.
+        node.nextClearingAt = nil
+        let again = try await synchronizer().run(profile: profile, signer: key)
+        XCTAssertEqual(node.keys, [.sync, .payment])
+        XCTAssertNil(again.nextClearingAt)
+        XCTAssertNil(state.load().nextClearingAt)
+    }
+
+    /// Сертификат на чужой ключ не сохраняется, каким бы ключом ни был подписан запрос.
+    @MainActor
+    func testCertificateForOtherKeyRejectedWithSyncKey() async throws {
+        node.participant = (profile.participantId, SoftwareSigner().publicKey, 1_000_000)
+        do {
+            _ = try await synchronizer().run(profile: profile, key: .sync(SoftwareSigner()))
+            XCTFail("сертификат на чужой ключ принят")
+        } catch let error as NodeClientError {
+            XCTAssertEqual(error, .invalidResponse("сертификат выдан не этому устройству"))
+        }
+        XCTAssertEqual(try profiles.load()?.parsedCertificate().serial, cert.serial)
     }
 
     func testReportDecodesServerJSON() throws {

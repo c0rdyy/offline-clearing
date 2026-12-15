@@ -57,6 +57,9 @@ public struct SyncResponse: Decodable, Equatable, Sendable {
     public let duplicates: Int
     public let rejected: [RejectedEntry]
     public let clearingReport: ClearingReport?
+    /// Следующий клиринг по расписанию (секунды Unix); nil — расписание выключено
+    /// или узел старше этапа E.
+    public let nextClearingAt: Int64?
 }
 
 /// Отчет о последнем клиринге с участием участника (docs/04_Клиринг.md, раздел 4).
@@ -84,8 +87,9 @@ public struct ClearingReport: Codable, Equatable, Sendable {
 }
 
 /// Транспорт синхронизации: NodeClient в приложении, имитация узла в тестах.
+/// key — ключ платежей или ключ синхронизации (заголовок X-Key).
 public protocol SyncTransport {
-    func sync(_ request: SyncRequest, signer: TransactionSigner) async throws -> SyncResponse
+    func sync(_ request: SyncRequest, key: RequestKey) async throws -> SyncResponse
 }
 
 extension NodeClient: SyncTransport {}
@@ -97,6 +101,8 @@ public struct SyncState: Codable, Equatable, Sendable {
     /// Последняя квитанция узла (130 байт).
     public var lastReceipt: Data?
     public var lastReport: ClearingReport?
+    /// Следующий клиринг по расписанию из последнего ответа узла.
+    public var nextClearingAt: Int64?
 
     public var knownClearingRunId: Int64? { lastReport?.runId }
 
@@ -154,6 +160,8 @@ public struct SyncOutcome: Equatable, Sendable {
     /// Отчет о клиринге, если он новее известного устройству.
     public var newReport: ClearingReport?
     public var clearedCount = 0
+    /// Следующий клиринг по расписанию; nil — расписание выключено.
+    public var nextClearingAt: Int64?
 }
 
 public enum SyncError: Error, Equatable, CustomStringConvertible {
@@ -194,12 +202,20 @@ public final class Synchronizer {
         return records.first { $0.status == .unsynced }?.index ?? Int64(records.count)
     }
 
+    /// Синхронизация ключом платежей, как в MVP: Face ID на каждый пакет.
+    @MainActor
+    public func run(profile: ParticipantProfile, signer: TransactionSigner,
+                    now: Int64 = Int64(Date().timeIntervalSince1970)) async throws -> SyncOutcome {
+        try await run(profile: profile, key: .payment(signer), now: now)
+    }
+
     /// Передать журнал, проверить квитанции, сохранить новый сертификат и отчет.
+    /// key — ключ синхронизации (без Face ID) или ключ платежей.
     ///
     /// Журнал (SwiftData) читается и меняется только на главном потоке; запрос к узлу
     /// идет в фоне, подпись запроса тоже (внутри NodeClient).
     @MainActor
-    public func run(profile: ParticipantProfile, signer: TransactionSigner,
+    public func run(profile: ParticipantProfile, key: RequestKey,
                     now: Int64 = Int64(Date().timeIntervalSince1970)) async throws -> SyncOutcome {
         var outcome = SyncOutcome()
         var current = state.load()
@@ -214,7 +230,7 @@ public final class Synchronizer {
                                       knownClearingRunId: current.knownClearingRunId)
             let response: SyncResponse
             do {
-                response = try await transport.sync(request, signer: signer)
+                response = try await transport.sync(request, key: key)
             } catch let NodeClientError.syncGap(expected, _) where expected < from && !restartedAfterGap {
                 // Узел потерял часть принятых записей (например, восстановлен из копии):
                 // отправляем еще раз с номера, который он ждет.
@@ -241,7 +257,7 @@ public final class Synchronizer {
 
         guard let last else { return outcome }
         if last.status == "active", let info = last.certificate {
-            outcome.certificate = try saveCertificate(info.certificate, profile: profile, signer: signer)
+            outcome.certificate = try saveCertificate(info.certificate, profile: profile)
         } else {
             outcome.suspendedMessage = last.statusMessage
                 ?? "Участник приостановлен, новый сертификат не выдан. Обратитесь к оператору узла"
@@ -254,6 +270,8 @@ public final class Synchronizer {
             outcome.newReport = report
             current.lastReport = report
         }
+        current.nextClearingAt = last.nextClearingAt
+        outcome.nextClearingAt = last.nextClearingAt
         current.lastSyncAt = now
         state.save(current)
         return outcome
@@ -283,13 +301,15 @@ public final class Synchronizer {
     }
 
     @MainActor
-    private func saveCertificate(_ bytes: Data, profile: ParticipantProfile,
-                                 signer: TransactionSigner) throws -> Certificate {
+    private func saveCertificate(_ bytes: Data, profile: ParticipantProfile) throws -> Certificate {
         let cert = try Certificate(bytes: bytes)
         guard cert.signatureValid(nodePublicKey: profile.nodePublicKey) else {
             throw NodeClientError.invalidResponse("сертификат не подписан ключом узла")
         }
-        guard cert.participantId == profile.participantId, cert.publicKey == signer.publicKey else {
+        // Запрос мог подписать ключ синхронизации, а в сертификате всегда ключ платежей:
+        // сравниваем с ключом из текущего сертификата профиля.
+        let paymentKey = try profile.parsedCertificate().publicKey
+        guard cert.participantId == profile.participantId, cert.publicKey == paymentKey else {
             throw NodeClientError.invalidResponse("сертификат выдан не этому устройству")
         }
         var updated = try profiles.load() ?? profile

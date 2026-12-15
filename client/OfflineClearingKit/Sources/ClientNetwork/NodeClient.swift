@@ -3,6 +3,10 @@
 // Двоичные записи в JSON передаются в обычном Base64. Защищенные запросы
 // подписываются ключом участника: X-Challenge-Id — номер одноразового вызова,
 // X-Signature — подпись r‖s с малым s над nonce ‖ SHA-256(тело запроса байт в байт).
+// X-Key говорит узлу, каким ключом подписан запрос: payment (ключ платежей, Face ID)
+// или sync (ключ синхронизации). X-Sync-Signature — та же строка, подписанная ключом
+// синхронизации: доказывает владение им при регистрации и привязке
+// (README, «Уточнения API узла (этап E)»).
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -43,6 +47,30 @@ public struct NodeInfo: Decodable, Equatable, Sendable {
     public let nodePublicKey: Data
     public let certValidityDays: Int
     public let serverTime: Int64
+    /// Следующий клиринг по расписанию (секунды Unix); nil — расписание выключено
+    /// или узел старше этапа E.
+    public let nextClearingAt: Int64?
+}
+
+/// Ключ, которым подписан запрос к узлу, и значение заголовка X-Key.
+public struct RequestKey {
+    public enum Kind: String, Sendable {
+        case payment
+        case sync
+    }
+
+    public let kind: Kind
+    public let signer: TransactionSigner
+
+    public init(kind: Kind, signer: TransactionSigner) {
+        self.kind = kind
+        self.signer = signer
+    }
+
+    /// Ключ платежей: регистрация, привязка ключа синхронизации, пополнение резерва, /sync как в MVP.
+    public static func payment(_ signer: TransactionSigner) -> RequestKey { RequestKey(kind: .payment, signer: signer) }
+    /// Ключ синхронизации: только /sync, без Face ID.
+    public static func sync(_ signer: TransactionSigner) -> RequestKey { RequestKey(kind: .sync, signer: signer) }
 }
 
 public struct Challenge: Decodable, Equatable, Sendable {
@@ -97,6 +125,19 @@ struct RegisterRequest: Encodable {
     let registrationCode: String
     let publicKey: Data
     let reserveAmount: Int64
+    /// Без ключа синхронизации поле не передается (регистрация как в MVP).
+    let syncPublicKey: Data?
+}
+
+struct SyncKeyRequest: Encodable {
+    let participantId: UUID
+    let syncPublicKey: Data
+}
+
+/// Ответ POST /participants/sync-key.
+public struct SyncKeyResponse: Decodable, Equatable, Sendable {
+    public let participantId: UUID
+    public let syncPublicKey: Data
 }
 
 public final class NodeClient {
@@ -138,37 +179,72 @@ public final class NodeClient {
         try await send("POST", "challenges", body: Data(), headers: [:])
     }
 
-    /// Регистрация по коду оператора (US-1). Подпись вызова ключом signer доказывает
-    /// владение ключом; для Secure Enclave здесь появится запрос Face ID / Touch ID.
-    public func register(code: String, reserveAmount: Int64, signer: TransactionSigner) async throws -> RegistrationResponse {
+    /// Регистрация по коду оператора (US-1). Подпись вызова ключом платежей signer
+    /// доказывает владение ключом; для Secure Enclave здесь появится запрос Face ID / Touch ID.
+    /// syncKey — ключ синхронизации: его открытый ключ уходит в теле, а подпись той же
+    /// строки — в X-Sync-Signature (без Face ID).
+    public func register(code: String, reserveAmount: Int64, signer: TransactionSigner,
+                         syncKey: TransactionSigner? = nil) async throws -> RegistrationResponse {
         let body = try encoder.encode(RegisterRequest(registrationCode: code, publicKey: signer.publicKey,
-                                                      reserveAmount: reserveAmount))
-        return try await sendSigned("participants/register", body: body, signer: signer)
+                                                      reserveAmount: reserveAmount,
+                                                      syncPublicKey: syncKey?.publicKey))
+        return try await sendSigned("participants/register", body: body, key: .payment(signer), syncProof: syncKey)
+    }
+
+    /// Привязать или заменить ключ синхронизации (POST /participants/sync-key).
+    /// Запрос подписывает ключ платежей (один запрос Face ID), владение ключом
+    /// синхронизации подтверждает X-Sync-Signature.
+    public func bindSyncKey(participantId: UUID, syncKey: TransactionSigner,
+                            signer: TransactionSigner) async throws -> SyncKeyResponse {
+        let body = try encoder.encode(SyncKeyRequest(participantId: participantId, syncPublicKey: syncKey.publicKey))
+        return try await sendSigned("participants/sync-key", body: body, key: .payment(signer), syncProof: syncKey)
     }
 
     /// Синхронизация (US-6): пакет записей журнала, ответ — квитанция, сертификат, отчет.
-    /// Одна подпись запроса — одно подтверждение Face ID / Touch ID.
+    /// Ключом платежей — одно подтверждение Face ID / Touch ID на запрос, ключом
+    /// синхронизации — без участия пользователя.
+    public func sync(_ request: SyncRequest, key: RequestKey) async throws -> SyncResponse {
+        try await sendSigned("sync", body: try encoder.encode(request), key: key)
+    }
+
+    /// Синхронизация ключом платежей, как в MVP.
     public func sync(_ request: SyncRequest, signer: TransactionSigner) async throws -> SyncResponse {
-        try await sendSigned("sync", body: try encoder.encode(request), signer: signer)
+        try await sync(request, key: .payment(signer))
     }
 
     /// Пополнение резерва со свободного счета (US-7): новый сертификат с большим пределом.
+    /// Только ключом платежей: ключ синхронизации узел отклоняет (payment_key_required).
     public func topUp(participantId: UUID, amount: Int64, signer: TransactionSigner) async throws -> TopUpResponse {
         try await sendSigned("reserve/top-up", body: try encoder.encode(TopUpRequest(participantId: participantId,
                                                                                     amount: amount)),
-                             signer: signer)
+                             key: .payment(signer))
     }
 
     /// Получить вызов, подписать тело и отправить запрос.
-    func sendSigned<T: Decodable>(_ path: String, body: Data, signer: TransactionSigner) async throws -> T {
+    func sendSigned<T: Decodable>(_ path: String, body: Data, key: RequestKey,
+                                  syncProof: TransactionSigner? = nil) async throws -> T {
         let challenge = try await challenge()
-        let signature = try await Task.detached {
-            try RequestSigning.signatureHeader(signer: signer, nonce: challenge.nonce, body: body)
+        let headers = try await Task.detached {
+            try NodeClient.signedHeaders(challenge: challenge, body: body, key: key, syncProof: syncProof)
         }.value
-        return try await send("POST", path, body: body, headers: [
+        return try await send("POST", path, body: body, headers: headers)
+    }
+
+    /// Заголовки подписанного запроса: X-Challenge-Id, X-Key, X-Signature и, если
+    /// передан syncProof, X-Sync-Signature над той же строкой nonce ‖ SHA-256(тело).
+    static func signedHeaders(challenge: Challenge, body: Data, key: RequestKey,
+                              syncProof: TransactionSigner?) throws -> [String: String] {
+        let signature = try RequestSigning.signatureHeader(signer: key.signer, nonce: challenge.nonce, body: body)
+        var headers = [
             "X-Challenge-Id": challenge.challengeId.uuidString.lowercased(),
+            "X-Key": key.kind.rawValue,
             "X-Signature": signature,
-        ])
+        ]
+        if let syncProof {
+            headers["X-Sync-Signature"] = try RequestSigning.signatureHeader(signer: syncProof,
+                                                                             nonce: challenge.nonce, body: body)
+        }
+        return headers
     }
 
     // MARK: Транспорт
