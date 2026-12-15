@@ -59,6 +59,13 @@ Timestamp = DateTime(timezone=True)
 
 # --- Перечисления --------------------------------------------------------
 
+class ClearingTrigger(str, enum.Enum):
+    """Источник сеанса клиринга (docs/10_Автосинхронизация_и_клиринг.md, п. 4.3)."""
+
+    manual = "manual"
+    scheduled = "scheduled"
+
+
 class ParticipantStatus(str, enum.Enum):
     pending = "pending"
     active = "active"
@@ -93,11 +100,16 @@ class Participant(Base):
     __table_args__ = (
         CheckConstraint("octet_length(public_key) = 65", name="public_key_size"),
         CheckConstraint("status = 'pending' OR public_key IS NOT NULL", name="registered_has_key"),
+        CheckConstraint("octet_length(sync_public_key) = 65", name="sync_public_key_size"),
+        CheckConstraint("sync_public_key <> public_key", name="sync_key_differs"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(Text)
     public_key: Mapped[bytes | None] = mapped_column(LargeBinary, unique=True)
+    # Ключ синхронизации: подписывает служебные запросы к узлу без Face ID,
+    # денежные операции им не принимаются (docs/10, п. 2.3). NULL — ключ еще не привязан.
+    sync_public_key: Mapped[bytes | None] = mapped_column(LargeBinary, unique=True)
     status: Mapped[ParticipantStatus] = mapped_column(
         _enum(ParticipantStatus, "participant_status"), default=ParticipantStatus.pending
     )
@@ -236,6 +248,11 @@ class Debt(Base):
 
 class ClearingRun(Base):
     __tablename__ = "clearing_runs"
+    __table_args__ = (
+        # У сеанса по расписанию есть слот, у ручного нет; уникальный слот не дает
+        # провести два сеанса за одно время расписания (docs/10, п. 4.3).
+        CheckConstraint("(trigger = 'scheduled') = (scheduled_for IS NOT NULL)", name="scheduled_has_slot"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     started_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("admins.id"))
@@ -244,6 +261,10 @@ class ClearingRun(Base):
     tx_count: Mapped[int] = mapped_column(Integer, default=0)
     total_amount: Mapped[int] = mapped_column(BigInteger, default=0)
     status: Mapped[str] = mapped_column(String(16), default="running")
+    trigger: Mapped[ClearingTrigger] = mapped_column(
+        _enum(ClearingTrigger, "clearing_trigger"), default=ClearingTrigger.manual, server_default="manual"
+    )
+    scheduled_for: Mapped[datetime | None] = mapped_column(Timestamp, unique=True)
 
 
 class ClearingPosition(Base):

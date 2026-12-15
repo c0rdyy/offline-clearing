@@ -23,10 +23,14 @@ from .services.errors import ServiceError
 # средств и журнал действий администратора нельзя исправить задним числом (У15).
 APPEND_ONLY = ("ledger_entries", "admin_audit_log")
 
+# Единственная таблица, где приложение удаляет строки: планировщик чистит
+# использованные и истекшие одноразовые вызовы (docs/10, п. 6.1, решение В8).
+DELETABLE = ("challenges",)
+
 
 def grant_app_role(conn, role: str) -> None:
-    """Минимальные права: чтение, добавление и изменение строк; без удаления,
-    без изменения схемы; история и журнал действий — только добавление."""
+    """Минимальные права: чтение, добавление и изменение строк; удаление только
+    в challenges; без изменения схемы; история и журнал действий — только добавление."""
     from sqlalchemy import text
 
     if not role.replace("_", "").isalnum():
@@ -37,6 +41,7 @@ def grant_app_role(conn, role: str) -> None:
         f"GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO {role}",
         f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {role}",
         f"REVOKE UPDATE ON {', '.join(APPEND_ONLY)} FROM {role}",
+        f"GRANT DELETE ON {', '.join(DELETABLE)} TO {role}",
         f"REVOKE ALL ON alembic_version FROM {role}",
         f"GRANT SELECT ON alembic_version TO {role}",
     ]

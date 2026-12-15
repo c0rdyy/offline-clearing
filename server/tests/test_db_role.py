@@ -35,8 +35,21 @@ def test_app_role_can_read_and_write(app_engine):
     assert run(app_engine, "SELECT count(*) FROM admin_audit_log").scalar() == 1
 
 
+def test_app_role_can_delete_challenges(app_engine):
+    """Планировщик чистит старые вызовы (docs/10, п. 6.1, В8)."""
+    run(app_engine, "INSERT INTO challenges (id, nonce, expires_at) VALUES (gen_random_uuid(), decode(repeat('00', 32), 'hex'), now())")
+    run(app_engine, "DELETE FROM challenges")
+    assert run(app_engine, "SELECT count(*) FROM challenges").scalar() == 0
+
+
 @pytest.mark.parametrize("sql", [
     "DELETE FROM settings",
+    "DELETE FROM participants",
+    "DELETE FROM accounts",
+    "DELETE FROM transactions",
+    "DELETE FROM clearing_runs",
+    "DELETE FROM ledger_entries",
+    "DELETE FROM admin_audit_log",
     "UPDATE admin_audit_log SET action = 'forged'",
     "UPDATE ledger_entries SET amount = 1",
     "TRUNCATE transactions",
