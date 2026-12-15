@@ -4,8 +4,9 @@
 // «Получить», «Журнал», «Профиль». Без ключа синхронизации — предложение
 // «Включить автосинхронизацию» (этап E6). Вместо кнопки «Синхронизировать» —
 // строка состояния автосинхронизации и баннер ошибок, которые требуют человека
-// (этап E8); ручная синхронизация — в журнале и профиле. Проверки этапов C1–C6 —
-// в «Служебном».
+// (этап E8); ручная синхронизация — в журнале и профиле. Сверху любого экрана —
+// баннер «Платеж исполнен», если клиринг прошел, пока приложение открыто (этап E10).
+// Проверки этапов C1–C6 — в «Служебном».
 import SwiftUI
 import Combine
 import ClearingProtocol
@@ -70,6 +71,7 @@ struct ContentView: View {
             }
             .refreshable { reload() }
         }
+        .overlay(alignment: .top) { NoticeBanner() }
         .onAppear {
             reload()
             checkPending()
@@ -241,4 +243,31 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
+}
+
+/// Уведомление об исполнении, пока приложение на экране (этап E10). Скрывается само через
+/// несколько секунд или по нажатию.
+private struct NoticeBanner: View {
+    var body: some View {
+        if let notice = AppNotifications.shared.banner {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(notice.title).font(.headline)
+                    Text(notice.body).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+            .shadow(radius: 6, y: 2)
+            .padding(.horizontal)
+            .padding(.top, 4)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .onTapGesture { AppNotifications.shared.dismissBanner() }
+            .accessibilityElement(children: .combine)
+        }
+    }
 }

@@ -6,7 +6,8 @@
 // без него приложение не просит Face ID само, синхронизация остается ручной.
 // Ручная синхронизация (В7) — потянуть вниз журнал и экран «Синхронизация» в профиле.
 // Пока приложение запущено, таймер забирает отчет через 2 минуты после клиринга по
-// расписанию; фоновые запуски — в BackgroundSync (этап E9).
+// расписанию; фоновые запуски — в BackgroundSync (этап E9). Уведомления об исполнении,
+// приостановке и ошибках — в AppNotifications (этап E10).
 import Foundation
 import Network
 import Observation
@@ -74,6 +75,10 @@ final class AppSyncController {
     /// Окно стало активным: первый раз — запуск, дальше — возврат на передний план.
     func sceneBecameActive() {
         let trigger: SyncTrigger = launched ? .foreground : .launch
+        if !launched, let profile = AppProfile.load(), AppSync.enabled(for: profile) {
+            // Зарегистрированы до этапа E10: разрешение на уведомления спросить при первом запуске.
+            AppNotifications.shared.profileReady(profile)
+        }
         launched = true
         Task { await automatic(trigger) }
     }
@@ -136,6 +141,12 @@ final class AppSyncController {
                                },
                                scheduleRetry: { [weak self] delay in self?.scheduleRetry(delay) })
         created.onStateChange = { [weak self] in self?.state = $0 }
+        created.onAttention = { [weak self] message in
+            // Одно уведомление на ошибку: AutoSync не повторяет его, пока ошибка та же.
+            let suspended = self?.lastOutcome?.suspendedMessage == message
+            AppNotifications.shared.deliver(suspended ? Notices.suspended(message: message)
+                                                      : Notices.attention(message: message))
+        }
         auto = created
         participantId = profile.participantId
         state = created.state
@@ -168,6 +179,12 @@ final class AppSyncController {
         lastOutcome = outcome
         AppJournal.notifyChanged()
         scheduleClearingWakeup()
+        if let notice = Notices.cleared(outcome.clearedRecords) {
+            AppNotifications.shared.deliver(notice)
+        }
+        if let certificate = outcome.certificate {
+            AppNotifications.shared.scheduleCertificateWarning(certificate)
+        }
         return outcome
     }
 

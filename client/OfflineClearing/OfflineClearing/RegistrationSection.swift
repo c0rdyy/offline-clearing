@@ -154,6 +154,8 @@ struct RegistrationSection: View {
                                                            reserveAmount: amount)
                 profile = result
                 show("", failed: false)
+                // Уведомления об исполнении платежей (этап E10): спросить разрешение сразу.
+                AppNotifications.shared.profileReady(result)
             } catch {
                 show("\(error)", failed: true)
             }
@@ -177,6 +179,7 @@ struct RegistrationSection: View {
             }
             try deleteRegistration(profiles: AppProfile.store, keys: AppKeys.manager, syncKeys: AppKeys.syncManager)
             profile = nil
+            AppNotifications.shared.registrationRemoved()
             show("Регистрация сброшена", failed: false)
         } catch {
             show("\(error)", failed: true)

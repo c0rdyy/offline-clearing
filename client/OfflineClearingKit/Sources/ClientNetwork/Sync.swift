@@ -160,6 +160,9 @@ public struct SyncOutcome: Equatable, Sendable {
     /// Отчет о клиринге, если он новее известного устройству.
     public var newReport: ClearingReport?
     public var clearedCount = 0
+    /// Записи, которые эта синхронизация перевела в «исполнена» (по ним — уведомление, этап E10).
+    /// Если между синхронизациями прошло несколько сеансов клиринга, здесь записи всех сеансов.
+    public var clearedRecords: [JournalRecord] = []
     /// Следующий клиринг по расписанию; nil — расписание выключено.
     public var nextClearingAt: Int64?
 }
@@ -264,9 +267,10 @@ public final class Synchronizer {
         }
         if let report = last.clearingReport, report.runId != current.knownClearingRunId {
             let hashes = Set(report.clearedTxHashes)
-            let before = try journal.records().filter { $0.status == .cleared }.count
+            let newlyCleared = try journal.records().filter { $0.status != .cleared && hashes.contains($0.txHash) }
             try journal.markCleared(txHashes: hashes)
-            outcome.clearedCount = try journal.records().filter { $0.status == .cleared }.count - before
+            outcome.clearedCount = newlyCleared.count
+            outcome.clearedRecords = newlyCleared
             outcome.newReport = report
             current.lastReport = report
         }
