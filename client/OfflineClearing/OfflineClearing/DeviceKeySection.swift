@@ -21,6 +21,8 @@ enum AppKeys {
     }
 
     static let manager = DeviceKeyManager(store: KeychainStore(), allowSoftwareKey: allowSoftwareKey)
+    /// Ключ синхронизации (этап E): подписывает только /sync, без Face ID и Touch ID.
+    static let syncManager = manager.syncKeys()
 
     /// Подписать тестовый платеж ключом устройства. Сертификат выпускает временный
     /// «узел» с программным ключом; результат — строка для verify_payment.py.

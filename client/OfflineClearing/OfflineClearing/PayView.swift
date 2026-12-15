@@ -50,7 +50,11 @@ struct PayView: View {
         }
         .navigationTitle("Оплатить")
         .onAppear(perform: load)
-        .onDisappear { scanner.stop() }
+        .onDisappear {
+            scanner.stop()
+            // Подписанный платеж уходит на узел без нажатия «Синхронизировать» (этап E8).
+            AppSyncController.shared.entriesChanged()
+        }
         .onChange(of: scanner.result) { _, result in
             if case let .payee(code)? = result { show(.amount(code)) }
         }

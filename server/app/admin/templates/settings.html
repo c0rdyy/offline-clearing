@@ -10,4 +10,24 @@
      Чем короче срок, тем меньше времени у нарушителя на платежи без синхронизации.</p>
   <button type="submit">Сохранить</button>
 </form>
+
+<h2 id="schedule">Клиринг по расписанию</h2>
+<form method="post" action="/admin/settings/schedule" class="card narrow">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <p>Сейчас: <strong>{{ schedule.human }}</strong></p>
+  <label>Режим
+    <select name="mode">
+      <option value="off" {% if form.mode == "off" %}selected{% endif %}>выключено, только ручной запуск</option>
+      <option value="every" {% if form.mode == "every" %}selected{% endif %}>каждые N минут</option>
+      <option value="daily" {% if form.mode == "daily" %}selected{% endif %}>ежедневно в указанное время</option>
+    </select></label>
+  <label>Интервал, минут (5–1440), для режима «каждые N минут»
+    <input name="interval" inputmode="numeric" value="{{ form.interval }}"></label>
+  <label>Время ЧЧ:ММ через запятую, для режима «ежедневно»
+    <input name="times" value="{{ form.times }}" placeholder="03:00, 15:00"></label>
+  <p class="muted">Время узла: {{ tz }}. Интервал отсчитывается от полуночи. Сеанс по расписанию проводит
+     планировщик (контейнер scheduler); если исполнять нечего, сеанс не создается. Ручной запуск на странице
+     «Клиринг» доступен всегда.</p>
+  <button type="submit">Сохранить расписание</button>
+</form>
 {% endblock %}

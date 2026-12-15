@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+from .. import clock
 from ..db.session import get_db
 from ..services import admins, clearing, node_settings, participants, queries
 from ..services.errors import ServiceError
@@ -191,10 +192,43 @@ def resume(
 
 # --- Настройки -----------------------------------------------------------------
 
+def _settings_page(request, session, db, *, status_code=200, error=None, notice=None, days=None, form=None):
+    schedule = node_settings.clearing_schedule(db)
+    if form is None:
+        form = {"mode": schedule.kind, "interval": str(schedule.minutes or 5),
+                "times": ", ".join(t.strftime("%H:%M") for t in schedule.times) or "03:00"}
+    return render(request, "settings.html", session, status_code=status_code, error=error, notice=notice,
+                  days=node_settings.cert_validity_days(db) if days is None else days,
+                  schedule=schedule, form=form, tz=request.app.state.settings.node_tz)
+
+
 @router.get("/settings")
 def settings_page(request: Request, saved: int = 0, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
-    return render(request, "settings.html", session, days=node_settings.cert_validity_days(db),
-                  notice="Настройка сохранена" if saved else None)
+    return _settings_page(request, session, db, notice="Настройка сохранена" if saved else None)
+
+
+def schedule_text(mode: str, interval: str, times: str) -> str:
+    """Поля формы → строка расписания для node_settings.parse_schedule."""
+    if mode == "every":
+        return f"every:{interval.strip()}"
+    if mode == "daily":
+        return "daily:" + ",".join(t.strip() for t in times.replace(";", ",").split(","))
+    return "off" if mode == "off" else mode
+
+
+@router.post("/settings/schedule")
+def save_schedule(
+    request: Request, mode: str = Form("off"), interval: str = Form(""), times: str = Form(""),
+    csrf_token: str = Form(""), session: AdminSession = Depends(current_session), db: Session = Depends(get_db),
+):
+    check_csrf(session, csrf_token)
+    try:
+        node_settings.set_clearing_schedule(db, session.admin.id, schedule_text(mode, interval, times))
+    except ServiceError as exc:
+        db.rollback()
+        return _settings_page(request, session, db, status_code=400, error=exc.message,
+                              form={"mode": mode, "interval": interval, "times": times})
+    return redirect("/admin/settings?saved=1")
 
 
 @router.post("/settings")
@@ -211,7 +245,7 @@ def save_settings(
         node_settings.set_cert_validity_days(db, session.admin.id, days)
     except ServiceError as exc:
         db.rollback()
-        return render(request, "settings.html", session, status_code=400, error=exc.message, days=cert_validity_days)
+        return _settings_page(request, session, db, status_code=400, error=exc.message, days=cert_validity_days)
     return redirect("/admin/settings?saved=1")
 
 
@@ -231,9 +265,18 @@ def violations_page(request: Request, session: AdminSession = Depends(current_se
 
 # --- Клиринг -------------------------------------------------------------------
 
+def _clearing_page(request, session, db, *, status_code=200, error=None):
+    tz = request.app.state.settings.node_tz
+    return render(request, "clearing.html", session, status_code=status_code, error=error,
+                  runs=queries.clearing_runs(db), pending=queries.pending_clearing(db),
+                  schedule=node_settings.clearing_schedule(db), tz=tz,
+                  next_at=node_settings.next_clearing_at(db, tz, clock.now_dt()),
+                  failure=queries.last_clearing_failure(db))
+
+
 @router.get("/clearing")
 def clearing_page(request: Request, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
-    return render(request, "clearing.html", session, runs=queries.clearing_runs(db), pending=queries.pending_clearing(db))
+    return _clearing_page(request, session, db)
 
 
 @router.post("/clearing")
@@ -246,8 +289,7 @@ def start_clearing(
         run = clearing.run_clearing(db, session.admin.id)
     except ServiceError as exc:
         db.rollback()
-        return render(request, "clearing.html", session, status_code=exc.status_code, error=exc.message,
-                      runs=queries.clearing_runs(db), pending=queries.pending_clearing(db))
+        return _clearing_page(request, session, db, status_code=exc.status_code, error=exc.message)
     return redirect(f"/admin/clearing/{run.id}")
 
 

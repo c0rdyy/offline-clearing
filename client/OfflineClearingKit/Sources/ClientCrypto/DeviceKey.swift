@@ -6,6 +6,12 @@
 // (dataRepresentation), которая работает лишь на этом устройстве.
 // Программный ключ — для симулятора, где Secure Enclave нет; приложение
 // разрешает его только в отладочной сборке.
+//
+// Ключ синхронизации (docs/10_Автосинхронизация_и_клиринг.md, раздел 2.2) —
+// второй ключ в Secure Enclave с .privateKeyUsage и без .userPresence: подписывает
+// только служебные запросы к узлу без Face ID. Ссылка на него хранится под именем
+// sync-key рядом с ключом платежей (device-key). Его открытого ключа нет в
+// сертификате, поэтому транзакцию им подписать бессмысленно.
 import Foundation
 import ClearingProtocol
 #if canImport(CryptoKit)
@@ -39,7 +45,7 @@ public enum DeviceKeyError: Error, Equatable, CustomStringConvertible {
         switch self {
         case .secureEnclaveUnavailable:
             return "Secure Enclave недоступен, а программный ключ разрешен только в отладочной сборке"
-        case .alreadyExists: return "Ключ устройства уже создан"
+        case .alreadyExists: return "Ключ уже создан"
         case .corrupted: return "Запись ключа в Keychain повреждена"
         case .invalidSignature: return "Подпись не прошла проверку открытым ключом"
         }
@@ -90,20 +96,50 @@ public final class DeviceKey: TransactionSigner {
     #endif
 }
 
+/// Назначение ключа: ключ платежей (Face ID на каждую подпись) или ключ синхронизации.
+public enum DeviceKeyPurpose: Sendable, Equatable {
+    case payment
+    case sync
+
+    /// Имя записи в хранилище.
+    public var account: String {
+        switch self {
+        case .payment: return DeviceKeyManager.account
+        case .sync: return DeviceKeyManager.syncAccount
+        }
+    }
+
+    /// Каждая подпись требует Face ID, Touch ID или кода (.userPresence).
+    public var requiresUserPresence: Bool { self == .payment }
+}
+
 /// Создание, загрузка и удаление ключа устройства.
 /// Запись в хранилище: 1 байт вида ключа ‖ данные ключа
 /// (ссылка Secure Enclave или закрытый скаляр программного ключа).
 public final class DeviceKeyManager {
     public static let account = "device-key"
+    public static let syncAccount = "sync-key"
 
+    public let purpose: DeviceKeyPurpose
     private let store: SecretStore
     private let allowSoftwareKey: Bool
+    /// Создавать ключ в Secure Enclave, если он есть. Тесты выключают, чтобы ключ был
+    /// программным и подпись не спрашивала Touch ID на Mac.
+    var useSecureEnclave = DeviceKeyManager.secureEnclaveAvailable
 
     /// allowSoftwareKey — разрешить программный ключ, если Secure Enclave нет.
     /// Приложение передает true только в отладочной сборке (T-12).
-    public init(store: SecretStore, allowSoftwareKey: Bool) {
+    public init(store: SecretStore, allowSoftwareKey: Bool, purpose: DeviceKeyPurpose = .payment) {
         self.store = store
         self.allowSoftwareKey = allowSoftwareKey
+        self.purpose = purpose
+    }
+
+    /// Менеджер ключа синхронизации с тем же хранилищем и тем же правилом для программного ключа.
+    public func syncKeys() -> DeviceKeyManager {
+        let manager = DeviceKeyManager(store: store, allowSoftwareKey: allowSoftwareKey, purpose: .sync)
+        manager.useSecureEnclave = useSecureEnclave
+        return manager
     }
 
     public static var secureEnclaveAvailable: Bool {
@@ -116,14 +152,14 @@ public final class DeviceKeyManager {
 
     /// Вид ключа, который будет создан на этом устройстве, или nil, если ключ создать нельзя.
     public var kindToCreate: DeviceKeyKind? {
-        if Self.secureEnclaveAvailable { return .secureEnclave }
+        if useSecureEnclave { return .secureEnclave }
         return allowSoftwareKey ? .software : nil
     }
 
     /// Сохраненный ключ или nil, если его еще нет. Программный ключ в сборке,
     /// где он запрещен, не загружается.
     public func load() throws -> DeviceKey? {
-        guard let stored = try store.read(Self.account) else { return nil }
+        guard let stored = try store.read(purpose.account) else { return nil }
         guard let first = stored.first, let kind = DeviceKeyKind(rawValue: first) else {
             throw DeviceKeyError.corrupted
         }
@@ -150,25 +186,27 @@ public final class DeviceKeyManager {
     /// заменить ключ зарегистрированного участника нельзя, только удалить явно.
     @discardableResult
     public func create() throws -> DeviceKey {
-        guard try store.read(Self.account) == nil else { throw DeviceKeyError.alreadyExists }
+        guard try store.read(purpose.account) == nil else { throw DeviceKeyError.alreadyExists }
         switch kindToCreate {
         case .secureEnclave?:
             #if canImport(Security) && canImport(CryptoKit)
+            var flags: SecAccessControlCreateFlags = [.privateKeyUsage]
+            if purpose.requiresUserPresence { flags.insert(.userPresence) }
             var error: Unmanaged<CFError>?
             guard let access = SecAccessControlCreateWithFlags(
-                nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .userPresence], &error
+                nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, flags, &error
             ) else {
                 throw error!.takeRetainedValue() as Error
             }
             let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
-            try store.write(Data([DeviceKeyKind.secureEnclave.rawValue]) + key.dataRepresentation, for: Self.account)
+            try store.write(Data([DeviceKeyKind.secureEnclave.rawValue]) + key.dataRepresentation, for: purpose.account)
             return .secureEnclave(key)
             #else
             throw DeviceKeyError.secureEnclaveUnavailable
             #endif
         case .software?:
             let key = P256.Signing.PrivateKey()
-            try store.write(Data([DeviceKeyKind.software.rawValue]) + key.rawRepresentation, for: Self.account)
+            try store.write(Data([DeviceKeyKind.software.rawValue]) + key.rawRepresentation, for: purpose.account)
             return .software(key)
         case nil:
             throw DeviceKeyError.secureEnclaveUnavailable
@@ -189,6 +227,6 @@ public final class DeviceKeyManager {
 
     /// Удалить ссылку на ключ. Ключ в Secure Enclave без ссылки недоступен.
     public func delete() throws {
-        try store.delete(Self.account)
+        try store.delete(purpose.account)
     }
 }

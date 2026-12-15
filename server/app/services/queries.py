@@ -142,6 +142,13 @@ def pending_clearing(db: Session) -> PendingSummary:
     return PendingSummary(int(count), int(amount))
 
 
+def last_clearing_failure(db: Session) -> AdminAuditLog | None:
+    """Последняя неудачная попытка клиринга по расписанию (запись clearing_failed)."""
+    return db.scalar(
+        select(AdminAuditLog).where(AdminAuditLog.action == "clearing_failed").order_by(AdminAuditLog.id.desc()).limit(1)
+    )
+
+
 def clearing_runs(db: Session, limit: int = 100) -> list[ClearingRun]:
     return list(db.scalars(select(ClearingRun).order_by(ClearingRun.id.desc()).limit(limit)))
 

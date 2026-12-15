@@ -33,6 +33,7 @@ from protocol.verify import JournalChainError, Rejected, check_record, verify_jo
 from .. import clock
 from ..db import models as m
 from . import certificates, ledger, reports, violations
+from .challenges import AuthError
 from .errors import Conflict, Forbidden, NotFound, ServiceError
 
 
@@ -68,15 +69,24 @@ class SyncResult:
 SUSPENDED_MESSAGE = "Участник приостановлен: новый сертификат не выдается, обратитесь к оператору"
 
 
-def load_public_key(db: Session, participant_id: uuid.UUID) -> bytes:
-    """Открытый ключ участника для проверки подписи запроса."""
-    public_key = db.scalar(select(m.Participant.public_key).where(m.Participant.id == participant_id))
-    exists = public_key is not None or db.get(m.Participant, participant_id) is not None
+def load_public_key(db: Session, participant_id: uuid.UUID, key: str = "payment") -> bytes:
+    """Открытый ключ участника для проверки подписи запроса.
+
+    key — заголовок X-Key: payment (ключ платежей) или sync (ключ синхронизации).
+    """
+    row = db.execute(
+        select(m.Participant.public_key, m.Participant.sync_public_key).where(m.Participant.id == participant_id)
+    ).one_or_none()
     db.rollback()  # закрыть транзакцию чтения: операция откроет свою
-    if not exists:
+    if row is None:
         raise NotFound("participant_not_found", "Участник не найден")
+    public_key, sync_public_key = row
     if public_key is None:
         raise Forbidden("not_registered", "Участник еще не зарегистрирован")
+    if key == "sync":
+        if sync_public_key is None:
+            raise AuthError("sync_key_not_set", "Ключ синхронизации не привязан, подпишите запрос ключом платежей")
+        return sync_public_key
     return public_key
 
 

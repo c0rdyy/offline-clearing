@@ -18,9 +18,22 @@
 		0C1A00000000000000000002 /* OfflineClearing.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OfflineClearing.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		0C1A00000000000000000026 /* Exceptions for "OfflineClearing" folder in "OfflineClearing" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 0C1A00000000000000000001 /* OfflineClearing */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		0C1A00000000000000000003 /* OfflineClearing */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0C1A00000000000000000026 /* Exceptions for "OfflineClearing" folder in "OfflineClearing" target */,
+			);
 			path = OfflineClearing;
 			sourceTree = "<group>";
 		};
@@ -160,6 +173,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = OfflineClearing/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Взаиморасчеты";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Сканирование QR-кодов платежей";
@@ -205,6 +219,7 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = OfflineClearing/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Взаиморасчеты";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Сканирование QR-кодов платежей";

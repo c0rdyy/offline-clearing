@@ -1,6 +1,8 @@
 // Экран «Профиль» (docs/05_Клиент.md, раздел 2; US-7; этап C11): идентификатор,
 // сведения о сертификате и пополнение резерва со свободного счета. Пополнение
-// требует сети и подтверждения Face ID / Touch ID.
+// требует сети и подтверждения Face ID / Touch ID. Здесь же ручная синхронизация
+// (В7, этап E8): экран «Синхронизация» с подробностями и отчетом о клиринге,
+// и время следующего клиринга по расписанию (этап E9).
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
@@ -29,6 +31,24 @@ struct ProfileView: View {
                     .textSelection(.enabled)
                 LabeledContent("Узел", value: shown.nodeURL.host ?? shown.nodeURL.absoluteString)
                 LabeledContent("Зарегистрирован", value: date(shown.registeredAt))
+            }
+
+            Section {
+                // Время следующего клиринга из последнего ответа узла (docs/10, п. 4.5; этап E9).
+                if let clearing = BackgroundSyncPlan.clearingText(AppJournal.syncState.load().nextClearingAt) {
+                    LabeledContent("Следующий клиринг", value: clearing)
+                }
+                NavigationLink {
+                    SyncView(profile: shown) { updated in
+                        current = updated
+                        onProfileUpdated(updated)
+                    }
+                } label: {
+                    Label("Синхронизация", systemImage: "arrow.triangle.2.circlepath")
+                }
+            } footer: {
+                Text("Журнал уходит на узел сам. Здесь можно синхронизироваться вручную и посмотреть "
+                     + "квитанцию и отчет о последнем клиринге.")
             }
 
             if let cert = try? shown.parsedCertificate() {

@@ -17,11 +17,20 @@ def dt(value: datetime | None) -> str:
     return value.strftime("%d.%m.%Y %H:%M:%S UTC") if value else "—"
 
 
+def node_dt(value: datetime | str | None, tz) -> str:
+    """Время во времени узла (NODE_TZ), для расписания клиринга."""
+    if not value:
+        return "—"
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
+    return value.astimezone(tz).strftime("%d.%m.%Y %H:%M")
+
+
 def short_hex(value: bytes | None, length: int = 12) -> str:
     return value.hex()[:length] if value else "—"
 
 
-templates.env.filters.update(money=money, dt=dt, short_hex=short_hex)
+templates.env.filters.update(money=money, dt=dt, node_dt=node_dt, short_hex=short_hex)
 
 STATUS_LABELS = {"pending": "ожидает регистрации", "active": "активен", "suspended": "приостановлен"}
 VIOLATION_LABELS = {
