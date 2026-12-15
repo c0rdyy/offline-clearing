@@ -48,6 +48,7 @@ class RegisterIn(Strict):
     registration_code: str = Field(min_length=1, max_length=32)
     public_key: Base64Bytes
     reserve_amount: Amount
+    sync_public_key: Base64Bytes | None = None
 
 
 class CertificateInfo(BaseModel):
@@ -64,6 +65,16 @@ class RegisterOut(BaseModel):
     node_public_key: Base64Bytes
     balance: int
     reserved: int
+
+
+class SyncKeyIn(Strict):
+    participant_id: uuid.UUID
+    sync_public_key: Base64Bytes
+
+
+class SyncKeyOut(BaseModel):
+    participant_id: uuid.UUID
+    sync_public_key: Base64Bytes
 
 
 class TopUpIn(Strict):

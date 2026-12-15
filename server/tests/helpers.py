@@ -16,17 +16,27 @@ def b64(data: bytes) -> str:
     return base64.b64encode(data).decode()
 
 
-def signed_post(client, path: str, payload: dict, key, *, challenge=None, tamper=None):
-    """Получить вызов, подписать nonce ‖ SHA-256(тело) и отправить запрос."""
+def signed_post(client, path: str, payload: dict, key, *, challenge=None, tamper=None, sync_key=None,
+                headers: dict | None = None):
+    """Получить вызов, подписать nonce ‖ SHA-256(тело) и отправить запрос.
+
+    sync_key — подписать ту же строку ключом синхронизации (X-Sync-Signature);
+    headers — дополнительные заголовки, например X-Key.
+    """
     if challenge is None:
         challenge = client.post("/api/v1/challenges").json()
     body = json.dumps(payload).encode()
     nonce = base64.b64decode(challenge["nonce"])
-    signature = crypto.sign(key, nonce + crypto.sha256(body))
+    message = nonce + crypto.sha256(body)
+    signature = crypto.sign(key, message)
+    all_headers = {"X-Challenge-Id": challenge["challenge_id"], "X-Signature": b64(signature),
+                   "Content-Type": "application/json"}
+    if sync_key is not None:
+        all_headers["X-Sync-Signature"] = b64(crypto.sign(sync_key, message))
+    all_headers.update(headers or {})
     if tamper:
         body = tamper(body)
-    headers = {"X-Challenge-Id": challenge["challenge_id"], "X-Signature": b64(signature), "Content-Type": "application/json"}
-    return client.post(path, content=body, headers=headers)
+    return client.post(path, content=body, headers=all_headers)
 
 
 @dataclass(eq=False)

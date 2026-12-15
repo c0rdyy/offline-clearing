@@ -1,5 +1,8 @@
 """Этап D3: пять атак из порядка приемки (02_Протокол.md, раздел 7) на собранной системе.
 
+Шестая проверка (этап E2) относится к автосинхронизации: ключ синхронизации
+без Face ID не подтверждает операции с деньгами (угроза У19, docs/10).
+
 В отличие от protocol/tests/test_attacks.py, здесь атаки идут через сеть на запущенный
 узел: регистрация, прием без сети с проверками получателя, синхронизация по REST API,
 нарушения на странице администратора и исполнение в клиринге. Нарушитель моделируется
@@ -22,7 +25,7 @@ from protocol import crypto
 from protocol.formats import Transaction, TransactionCode
 from protocol.verify import CLOCK_SKEW, Rejected
 
-from .node import Admin, Device, Http, rebuild_journal
+from .node import Admin, Device, Http, b64, rebuild_journal
 from .reconcile import manual_calculation, rub
 
 RUB = 100
@@ -281,9 +284,41 @@ class Attacks:
                           f"отклонено: {codes}, сохранено {body['stored']}",
                           codes == ["certificate_expired", "certificate_expired"] and body["stored"] == 0)
 
+    # 6 -------------------------------------------------------------------------
+    def attack6_sync_key(self):
+        """У19 (docs/10): ключ синхронизации без Face ID не подтверждает операции с деньгами."""
+        name = "6. Деньги по ключу синхронизации"
+        x = self.participant("U", 1000, 100)
+        resp = x.enable_sync_key()
+        assert resp.status == 200, resp.text
+        before = self.admin.accounts()[x.participant_id]
+
+        resp = x.top_up(500 * RUB, key=x.sync_key, key_kind="sync")
+        self.report.check(name, "Пополнение резерва подписано ключом синхронизации (X-Key: sync)",
+                          "403 payment_key_required", f"{resp.status} {resp.json().get('code')}",
+                          resp.status == 403 and resp.json().get("code") == "payment_key_required")
+        resp = x.top_up(500 * RUB, key=x.sync_key, key_kind="payment")
+        self.report.check(name, "Та же подпись ключом синхронизации выдана за подпись ключом платежей",
+                          "401 bad_signature", f"{resp.status} {resp.json().get('code')}",
+                          resp.status == 401 and resp.json().get("code") == "bad_signature")
+        intruder = crypto.generate_private_key()
+        resp = x.signed_post("/api/v1/participants/sync-key", {
+            "participant_id": str(x.participant_id), "sync_public_key": b64(crypto.public_key_bytes(intruder))},
+            key=x.sync_key, key_kind="sync", prove_sync_key=intruder)
+        self.report.check(name, "Ключом синхронизации привязывается другой ключ синхронизации",
+                          "403 payment_key_required", f"{resp.status} {resp.json().get('code')}",
+                          resp.status == 403 and resp.json().get("code") == "payment_key_required")
+        after = self.admin.accounts()[x.participant_id]
+        self.report.check(name, "Счет и резерв после попыток", "без изменений",
+                          f"счет {rub(after.balance)}, резерв {rub(after.reserved)}",
+                          (after.balance, after.reserved) == (before.balance, before.reserved))
+        resp = x.sync()
+        self.report.check(name, "Синхронизация ключом платежей, как в MVP, после привязки ключа синхронизации",
+                          "принята", f"{resp.status}", resp.status == 200)
+
     def run_all(self) -> Report:
         for attack in (self.attack1_same_seq, self.attack1_skip_seq, self.attack2_change_amount_or_payee,
-                       self.attack3_journal, self.attack4_replay, self.attack5_expired):
+                       self.attack3_journal, self.attack4_replay, self.attack5_expired, self.attack6_sync_key):
             attack()
         return self.report
 
