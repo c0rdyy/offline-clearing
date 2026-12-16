@@ -214,8 +214,11 @@ struct MacPageTitle: View {
     var body: some View {
         HStack(spacing: 16) {
             if let onBack {
+                // Esc — то же, что кнопка «назад» или крестик.
                 CircleIconButton(icon: leading, action: onBack)
                     .accessibilityLabel(leading == .close ? "Закрыть" : "Назад")
+                    .keyboardShortcut(.cancelAction)
+                    .help(leading == .close ? "Закрыть (Esc)" : "Назад (Esc)")
             }
             Text(title)
                 .font(Theme.font(32, .bold)).tracking(-1.3)

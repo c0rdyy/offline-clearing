@@ -36,6 +36,14 @@ struct AcceptView: View {
             }
         }
         .animation(Theme.pushTransition, value: outcome)
+        // Вибрация на iPhone: принят — успех, отклонен или уже принят — ошибка.
+        .sensoryFeedback(trigger: outcome) { _, new in
+            switch new {
+            case .accepted?: return .success
+            case .duplicate?, .rejected?: return .error
+            case nil: return nil
+            }
+        }
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif

@@ -239,8 +239,11 @@ private struct MacSidebar: View {
                 .padding(.bottom, 30)
             }
             VStack(spacing: 9) {
-                ForEach(AppSection.allCases) { item in
+                ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { index, item in
                     row(item)
+                        // ⌘1 … ⌘5 — разделы боковой панели.
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                        .help("\(item.title) (⌘\(index + 1))")
                 }
             }
             .padding(.horizontal, 16)

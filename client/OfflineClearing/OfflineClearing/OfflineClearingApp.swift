@@ -36,6 +36,15 @@ struct OfflineClearingApp: App {
         // Без строки заголовка: кнопки окна лежат над боковой панелью, как в макете.
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
+        // ⌘R — синхронизировать из любого раздела (меню «Файл»).
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("Синхронизировать") {
+                    Task { await AppSyncController.shared.manual() }
+                }
+                .keyboardShortcut("r", modifiers: .command)
+            }
+        }
         #endif
     }
 }

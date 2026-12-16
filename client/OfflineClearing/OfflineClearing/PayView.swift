@@ -60,6 +60,8 @@ struct PayView: View {
             }
         }
         .animation(Theme.pushTransition, value: stepKey)
+        // Легкая вибрация на iPhone, когда код получателя распознан.
+        .sensoryFeedback(.impact(weight: .light), trigger: scanner.result)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
