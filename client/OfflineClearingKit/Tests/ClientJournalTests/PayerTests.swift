@@ -156,10 +156,19 @@ extension PayerTests {
         // «Готово» закрывает оплату, следующая идет под новым сертификатом.
         renewed.confirm(pending)
         XCTAssertNil(try renewed.pending())
-        XCTAssertTrue(state.load().certificates.isEmpty)
+        XCTAssertEqual(Array(state.load().certificates.keys), [1])
+        // «Готово» нажато раньше времени: тот же код можно открыть снова.
+        XCTAssertTrue(renewed.canReopen(seq: 1))
+        let reopened = try XCTUnwrap(try renewed.reopen(seq: 1))
+        XCTAssertEqual(reopened.code, payment.code)
+        XCTAssertEqual(try renewed.pending()?.code, payment.code)
+        renewed.confirm(reopened)
         let next = try renewed.pay(signer: signer, payee: payee, amount: 100, now: now + 10)
         XCTAssertEqual(next.transaction.seq, 2)
         XCTAssertEqual(next.code.certificate.serial, renewedCert.serial)
+        // Открыть снова можно только последнюю оплату.
+        XCTAssertFalse(renewed.canReopen(seq: 1))
+        XCTAssertNil(try renewed.reopen(seq: 1))
     }
 
     /// Состояние прежней версии (без сертификатов) читается без потери подтвержденного номера.

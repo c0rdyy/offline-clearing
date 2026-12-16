@@ -16,7 +16,8 @@ public struct PayerState: Codable, Equatable, Sendable {
     public var confirmedSeq: UInt32 = 0
     /// Имена получателей по seq незавершенных оплат (в транзакции имени нет).
     public var payeeNames: [UInt32: String] = [:]
-    /// Сертификаты (174 байта), под которыми подписаны незавершенные оплаты, по seq.
+    /// Сертификаты (174 байта), под которыми подписаны незавершенные оплаты и последняя
+    /// закрытая оплата, по seq.
     /// Узел выдает новый сертификат при каждой синхронизации, а код оплаты должен
     /// содержать тот сертификат, номер которого указан в транзакции.
     public var certificates: [UInt32: Data] = [:]
@@ -195,12 +196,38 @@ public final class Payer {
     }
 
     /// Плательщик нажал «Готово»: оплата завершена, код больше не предлагается.
+    /// Сертификат и имя последней оплаты остаются, чтобы ее код можно было показать
+    /// снова, если «Готово» нажали раньше, чем получатель отсканировал код.
     public func confirm(_ payment: OutgoingPayment) {
         var current = loadState()
         let seq = payment.transaction.seq
         current.confirmedSeq = max(current.confirmedSeq, seq)
-        current.payeeNames = current.payeeNames.filter { $0.key > current.confirmedSeq }
-        current.certificates = current.certificates.filter { $0.key > current.confirmedSeq }
+        current.payeeNames = current.payeeNames.filter { $0.key >= current.confirmedSeq }
+        current.certificates = current.certificates.filter { $0.key >= current.confirmedSeq }
         state.save(current)
+    }
+
+    /// Можно ли снова показать код оплаты `seq`: это последняя оплата плательщика
+    /// и сертификат, под которым она подписана, известен.
+    public func canReopen(seq: UInt32) -> Bool {
+        guard let tx = try? lastOwnTransaction(), tx.seq == seq else { return false }
+        let current = loadState()
+        return tx.certSerial == certificate.serial || current.certificates[seq] != nil
+    }
+
+    /// Снова открыть последнюю оплату: тот же код, та же транзакция, новой записи нет.
+    /// Возвращает оплату, которая снова считается незавершенной, или nil.
+    public func reopen(seq: UInt32) throws -> OutgoingPayment? {
+        guard canReopen(seq: seq) else { return nil }
+        var current = loadState()
+        let previous = current.confirmedSeq
+        current.confirmedSeq = min(current.confirmedSeq, seq - 1)
+        state.save(current)
+        guard let payment = try pending() else {
+            current.confirmedSeq = previous
+            state.save(current)
+            return nil
+        }
+        return payment
     }
 }

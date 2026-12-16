@@ -269,6 +269,10 @@ struct OperationDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var item: JournalItem?
     @State private var error = ""
+    /// Последнюю свою оплату можно показать снова, если «Получатель принял»
+    /// нажали раньше, чем получатель отсканировал код.
+    @State private var canReopen = false
+    @State private var reopened: OutgoingPayment?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -281,13 +285,19 @@ struct OperationDetailView: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            Button {
-                if let onJournal { onJournal() } else { dismiss() }
-            } label: { ActionLabel("К журналу", icon: .clock) }
-                .buttonStyle(.action())
-                .frame(maxWidth: 520)
-                .padding(.horizontal, Theme.screenPadding)
-                .padding(.bottom, 16)
+            VStack(spacing: 12) {
+                if canReopen {
+                    Button(action: reopen) { ActionLabel("Показать QR-код снова", icon: .qr) }
+                        .buttonStyle(.action(.softAccent))
+                }
+                Button {
+                    if let onJournal { onJournal() } else { dismiss() }
+                } label: { ActionLabel("К журналу", icon: .clock) }
+                    .buttonStyle(.action())
+            }
+            .frame(maxWidth: 520)
+            .padding(.horizontal, Theme.screenPadding)
+            .padding(.bottom, 16)
         }
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity)
@@ -297,6 +307,27 @@ struct OperationDetailView: View {
         #endif
         .onAppear(perform: load)
         .onReceive(NotificationCenter.default.publisher(for: .journalChanged)) { _ in load() }
+        .navigationDestination(isPresented: Binding(get: { reopened != nil },
+                                                    set: { if !$0 { reopened = nil } })) {
+            if let payment = reopened {
+                PaymentCodeView(payment: payment, onClose: { reopened = nil }) {
+                    if let payer = try? AppJournal.payer(for: profile) { payer.confirm(payment) }
+                    reopened = nil
+                    AppJournal.notifyChanged()
+                }
+            }
+        }
+    }
+
+    /// Снова открыть код: та же подписанная транзакция, лимит не уменьшается.
+    private func reopen() {
+        guard let item, let payer = try? AppJournal.payer(for: profile) else { return }
+        do {
+            reopened = try payer.reopen(seq: item.seq)
+            if reopened == nil { error = "Код этого платежа показать нельзя: после него была другая оплата." }
+        } catch {
+            self.error = "\(error)"
+        }
     }
 
     private func details(_ item: JournalItem) -> some View {
@@ -351,6 +382,12 @@ struct OperationDetailView: View {
         do {
             item = try AppJournal.journal().items().first { $0.index == index }
             error = item == nil ? "Запись № \(index) не найдена" : ""
+            if let item, item.direction == .outgoing, item.status != .cleared,
+               let payer = try? AppJournal.payer(for: profile) {
+                canReopen = payer.canReopen(seq: item.seq) && (try? payer.pending()) == nil
+            } else {
+                canReopen = false
+            }
         } catch {
             self.error = "\(error)"
         }

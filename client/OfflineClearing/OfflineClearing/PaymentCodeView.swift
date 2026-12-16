@@ -1,6 +1,7 @@
 // QR-код подписанной оплаты (этап C7, US-2, US-4; новый дизайн — кадр «Оплата · code»).
 // Показывается только после записи транзакции в журнал. «Получатель принял»
-// закрывает оплату. Крестик закрывает экран, но оплата остается незавершенной:
+// закрывает оплату после подтверждения; если ее закрыли раньше времени, код последней
+// оплаты можно открыть снова из карточки платежа в журнале. Крестик закрывает экран, но оплата остается незавершенной:
 // при следующем запуске приложение предложит показать этот код снова.
 import SwiftUI
 import ClearingProtocol
@@ -13,6 +14,7 @@ struct PaymentCodeView: View {
     var onDone: () -> Void
 
     @State private var image: CGImage?
+    @State private var askDone = false
 
     var body: some View {
         BlueCodeScreen(title: "QR-код оплаты", details: MacDetails(rows: [
@@ -48,8 +50,15 @@ struct PaymentCodeView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 16)
         } actions: {
-            Button(action: onDone) { ActionLabel("Получатель принял", icon: .check) }
+            Button { askDone = true } label: { ActionLabel("Получатель принял", icon: .check) }
                 .buttonStyle(.action(.light))
+        }
+        // Код перестанет предлагаться: сначала убедиться, что получатель его отсканировал.
+        .confirmationDialog("Получатель отсканировал код?", isPresented: $askDone, titleVisibility: .visible) {
+            Button("Да, платёж принят", action: onDone)
+            Button("Нет, показать код дальше", role: .cancel) {}
+        } message: {
+            Text("Если нажать раньше времени, код можно открыть снова в журнале, в карточке этого платежа.")
         }
         .onAppear {
             // Код транзакции 470 символов: коррекция L, чтобы модули были крупнее.

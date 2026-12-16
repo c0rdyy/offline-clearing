@@ -27,6 +27,9 @@ struct PayView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    #if os(macOS)
+    @FocusState private var amountFocused: Bool
+    #endif
     @StateObject private var scanner = QRScanner(expected: [.payee])
     @State private var step = Step.scan
     @State private var amountText = ""
@@ -103,18 +106,27 @@ struct PayView: View {
                     .font(Theme.font(32, .bold)).monospacedDigit()
                     .foregroundStyle(Theme.primary)
                     .padding(.top, 10)
-                Text(amountDisplay)
-                    .font(Theme.font(48, .bold)).tracking(-2).monospacedDigit()
-                    .foregroundStyle(problem != nil ? Theme.error : (amountText.isEmpty ? Theme.line : Theme.text))
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                    .padding(.top, 50)
-                    .contentTransition(.numericText())
-                Text(problem ?? (amountText.isEmpty ? "Введите сумму с клавиатуры" : availableLine))
+                // Обычное поле ввода: курсор, стирание, выделение и вставка работают как везде.
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    TextField("0", text: Binding(get: { amountText },
+                                                 set: { amountText = Self.sanitizedAmount($0) }))
+                        .textFieldStyle(.plain)
+                        .font(Theme.font(48, .bold)).monospacedDigit()
+                        .multilineTextAlignment(.trailing)
+                        .foregroundStyle(problem != nil ? Theme.error : Theme.text)
+                        .frame(maxWidth: 250)
+                        .focused($amountFocused)
+                        .onSubmit { sign(payee) }
+                    Text("₽").font(Theme.font(48, .bold))
+                        .foregroundStyle(amountText.isEmpty ? Theme.line : Theme.text)
+                }
+                .padding(.top, 50)
+                .onAppear { amountFocused = true }
+                Text(problem ?? (amountText.isEmpty ? "Введите сумму" : availableLine))
                     .font(Theme.row).tracking(-0.33)
                     .foregroundStyle(problem != nil ? Theme.error : Theme.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.top, 10)
-                AmountKeypad(text: $amountText, showsKeys: false) { sign(payee) }
                 Spacer(minLength: 16)
                 Button {
                     sign(payee)
@@ -206,6 +218,27 @@ struct PayView: View {
     }
 
     private var amount: Int64? { Money.parseRubles(amountText) }
+
+    /// Ввод суммы с клавиатуры Mac: цифры и одна запятая (точка становится запятой),
+    /// не больше 7 цифр рублей и 2 знаков копеек, без ведущих нулей.
+    static func sanitizedAmount(_ raw: String) -> String {
+        var rubles = ""
+        var kopecks: String?
+        for c in raw {
+            if c == "," || c == "." {
+                if kopecks == nil { kopecks = "" }
+            } else if c.isASCII, c.isNumber {
+                if kopecks != nil {
+                    if kopecks!.count < 2 { kopecks!.append(c) }
+                } else if rubles.count < 7 {
+                    rubles.append(c)
+                }
+            }
+        }
+        while rubles.count > 1, rubles.first == "0" { rubles.removeFirst() }
+        guard let kopecks else { return rubles }
+        return (rubles.isEmpty ? "0" : rubles) + "," + kopecks
+    }
 
     /// «1 200 ₽», «150,5 ₽» по мере ввода; пустое поле — «0 ₽» серым.
     private var amountDisplay: String {
