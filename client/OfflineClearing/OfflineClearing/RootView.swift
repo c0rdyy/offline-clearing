@@ -97,7 +97,7 @@ private struct SectionContent: View {
             case .wallet:
                 WalletView(profile: $profile, open: open)
             case .journal:
-                JournalView(profile: current)
+                JournalView(profile: current) { profile = $0 }
             case .sync:
                 SyncView(profile: current) { profile = $0 }
             case .profile:

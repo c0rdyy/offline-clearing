@@ -79,7 +79,10 @@ struct WalletView: View {
         case .sync:
             SyncView(profile: profile) { self.profile = $0 }
         case .detail(let index):
-            OperationDetailView(profile: profile, index: index)
+            OperationDetailView(profile: profile, index: index) {
+                self.route = nil
+                open(.journal)
+            }
         }
     }
 
