@@ -20,39 +20,24 @@ struct ProfileView: View {
     var body: some View {
         if let shown = profile {
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    header(shown)
-                    InfoCard(rows: participantRows(shown)).padding(.top, 26)
-                    if !autoSyncEnabled {
-                        AutoSyncSection(profile: shown) { updated in
-                            profile = updated
-                            autoSyncEnabled = true
-                        }
-                        .padding(.top, 16)
-                    }
-                    if let cert = try? shown.parsedCertificate() {
-                        Text("Сертификат № \(cert.serial)")
-                            .font(Theme.font(19, .bold)).tracking(-0.4).foregroundStyle(Theme.text)
-                            .padding(.top, 36)
-                            .padding(.bottom, 14)
-                        InfoCard(rows: [
-                            InfoRow(label: "Предел", value: Money.format(cert.spendCap)),
-                            InfoRow(label: "Действует до", value: RuFormat.dayTime(cert.validUntil),
-                                    valueColor: cert.validUntil < AppJournal.now ? Theme.error : Theme.text),
-                            InfoRow(label: "Открытый ключ", value: "Подробнее  ›", valueColor: Theme.primary) {
-                                route = .certificate
-                            },
-                        ])
-                    }
-                    Button { route = .topUp } label: { ActionLabel("Пополнить резерв", icon: .plus) }
-                        .buttonStyle(.action())
-                        .frame(maxWidth: 520)
-                        .padding(.top, 30)
+                #if os(macOS)
+                HStack(alignment: .top, spacing: 54) {
+                    column(shown).frame(width: 441)
+                    MacDetailsColumn(details: .device(shown.name, title: "Устройство",
+                                                      hint: "Для пополнения резерва нужен интернет."))
+                        .frame(width: 396)
+                        .padding(.top, 76)
                 }
-                .padding(.horizontal, Theme.screenPadding)
+                .padding(.horizontal, 44)
                 .padding(.bottom, 24)
-                .frame(maxWidth: 640, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                #else
+                column(shown)
+                    .padding(.horizontal, Theme.screenPadding)
+                    .padding(.bottom, 24)
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                #endif
             }
             .background(Color.white)
             #if os(iOS)
@@ -69,6 +54,38 @@ struct ProfileView: View {
                 }
             }
             .onAppear { autoSyncEnabled = AppSync.enabled(for: shown) }
+        }
+    }
+
+    private func column(_ shown: ParticipantProfile) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header(shown)
+            InfoCard(rows: participantRows(shown)).padding(.top, 26)
+            if !autoSyncEnabled {
+                AutoSyncSection(profile: shown) { updated in
+                    profile = updated
+                    autoSyncEnabled = true
+                }
+                .padding(.top, 16)
+            }
+            if let cert = try? shown.parsedCertificate() {
+                Text("Сертификат № \(cert.serial)")
+                    .font(Theme.font(19, .bold)).tracking(-0.4).foregroundStyle(Theme.text)
+                    .padding(.top, 36)
+                    .padding(.bottom, 14)
+                InfoCard(rows: [
+                    InfoRow(label: "Предел", value: Money.format(cert.spendCap)),
+                    InfoRow(label: "Действует до", value: RuFormat.dayTime(cert.validUntil),
+                            valueColor: cert.validUntil < AppJournal.now ? Theme.error : Theme.text),
+                    InfoRow(label: "Открытый ключ", value: "Подробнее  ›", valueColor: Theme.primary) {
+                        route = .certificate
+                    },
+                ])
+            }
+            Button { route = .topUp } label: { ActionLabel("Пополнить резерв", icon: .plus) }
+                .buttonStyle(.action())
+                .frame(maxWidth: 520)
+                .padding(.top, 30)
         }
     }
 

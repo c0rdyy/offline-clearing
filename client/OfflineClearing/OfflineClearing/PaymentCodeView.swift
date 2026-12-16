@@ -15,12 +15,21 @@ struct PaymentCodeView: View {
     @State private var image: CGImage?
 
     var body: some View {
-        BlueCodeScreen(title: "QR-код оплаты", onClose: onClose) {
+        BlueCodeScreen(title: "QR-код оплаты", details: MacDetails(rows: [
+            InfoRow(label: "Получатель", value: payment.payeeName ?? payment.payeeShortCode),
+            InfoRow(label: "Номер платежа", value: "\(payment.transaction.seq)"),
+            InfoRow(label: "Платформа", value: "macOS"),
+        ], hint: "Запись уже в журнале. Покажите QR-код получателю и дождитесь подтверждения."),
+                       onClose: onClose) {
             Text("\(payment.payeeName ?? "Получатель") · \(payment.payeeShortCode)")
                 .font(Theme.font(22, .bold)).tracking(-0.5)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
+                #if os(macOS)
+                .padding(.top, 40)
+                #else
                 .padding(.top, 70)
+                #endif
             Text(Money.format(payment.transaction.amount))
                 .font(Theme.font(45, .bold)).tracking(-1.8).monospacedDigit()
                 .foregroundStyle(.white)

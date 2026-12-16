@@ -22,6 +22,8 @@ enum ActionKind {
     case danger
     /// Белая без рамки, темный текст: кнопка на синем экране («Получатель принял»).
     case light
+    /// Серая (#F4F5F9), темный текст: «К кошельку» в правой колонке на Mac.
+    case surface
 
     var background: Color {
         switch self {
@@ -30,6 +32,7 @@ enum ActionKind {
         case .soft, .softAccent: return Theme.primarySoft
         case .outline, .light: return .white
         case .danger: return Theme.errorSoft
+        case .surface: return Theme.surface
         }
     }
 
@@ -38,7 +41,7 @@ enum ActionKind {
         case .primary, .dark: return .white
         case .soft: return Theme.onPrimarySoft
         case .softAccent: return Theme.primary
-        case .outline, .light: return Theme.text
+        case .outline, .light, .surface: return Theme.text
         case .danger: return Theme.error
         }
     }

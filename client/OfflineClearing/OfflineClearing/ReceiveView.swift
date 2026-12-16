@@ -17,12 +17,18 @@ struct ReceiveView: View {
     @State private var scanning = false
 
     var body: some View {
-        BlueCodeScreen(title: "Получить", onClose: { dismiss() }) {
+        BlueCodeScreen(title: "Получить",
+                       details: .device(profile.name, hint: "Покажите этот код плательщику. Затем отсканируйте его код оплаты."),
+                       onClose: { dismiss() }) {
             Text(profile.name)
                 .font(Theme.font(22, .bold)).tracking(-0.5)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
+                #if os(macOS)
+                .padding(.top, 40)
+                #else
                 .padding(.top, 70)
+                #endif
             Text(spacedCode(shortCode(profile.participantId)))
                 .font(Theme.font(45, .bold)).monospacedDigit()
                 .foregroundStyle(.white)

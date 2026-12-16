@@ -86,7 +86,62 @@ struct PayView: View {
 
     // MARK: Сумма
 
+    @ViewBuilder
     private func amountStep(_ payee: PayeeCode) -> some View {
+        #if os(macOS)
+        MacPanelLayout(title: "Сумма оплаты",
+                       details: .device(profile.name, hint: "Сверьте имя и код с получателем. Подтвердите сумму на этом Mac."),
+                       onClose: { dismiss() }) {
+            VStack(spacing: 0) {
+                InitialsAvatar(name: payee.name, size: 59).padding(.top, 50)
+                Text(payee.name)
+                    .font(Theme.font(25, .bold)).tracking(-0.6)
+                    .foregroundStyle(Theme.text)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 22)
+                Text(spacedCode(payee.shortCode))
+                    .font(Theme.font(32, .bold)).monospacedDigit()
+                    .foregroundStyle(Theme.primary)
+                    .padding(.top, 10)
+                Text(amountDisplay)
+                    .font(Theme.font(48, .bold)).tracking(-2).monospacedDigit()
+                    .foregroundStyle(problem != nil ? Theme.error : (amountText.isEmpty ? Theme.line : Theme.text))
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .padding(.top, 50)
+                    .contentTransition(.numericText())
+                Text(problem ?? (amountText.isEmpty ? "Введите сумму с клавиатуры" : availableLine))
+                    .font(Theme.row).tracking(-0.33)
+                    .foregroundStyle(problem != nil ? Theme.error : Theme.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 10)
+                AmountKeypad(text: $amountText, showsKeys: false) { sign(payee) }
+                Spacer(minLength: 16)
+                Button {
+                    sign(payee)
+                } label: {
+                    if busy {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small).tint(.white)
+                            Text("Подпись…")
+                        }
+                    } else {
+                        ActionLabel("Подписать с Touch ID", icon: .faceid)
+                    }
+                }
+                .buttonStyle(.action())
+                .disabled(busy || amount == nil || problem != nil)
+                .padding(.bottom, 36)
+            }
+            .padding(.horizontal, 36)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26))
+        }
+        #else
+        phoneAmountStep(payee)
+        #endif
+    }
+
+    private func phoneAmountStep(_ payee: PayeeCode) -> some View {
         VStack(spacing: 0) {
             NavHeader(title: "Оплата") {
                 amountText = ""
@@ -299,12 +354,33 @@ struct PayView: View {
 /// На Mac сумму можно набирать и с клавиатуры.
 private struct AmountKeypad: View {
     @Binding var text: String
+    /// На Mac (кадр «macOS · macpay») клавиш нет: сумма набирается с клавиатуры.
+    var showsKeys = true
     var submit: () -> Void
     @FocusState private var focused: Bool
 
     private let rows: [[String]] = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], [",", "0", "⌫"]]
 
     var body: some View {
+        VStack(spacing: 0) {
+            if showsKeys { keys }
+        }
+        .frame(minWidth: 1, minHeight: 1)
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onAppear { focused = true }
+        .onKeyPress { press in
+            if press.key == .delete { self.press("⌫"); return .handled }
+            if press.key == .return { submit(); return .handled }
+            let c = press.characters
+            if c.count == 1, "0123456789".contains(c) { self.press(c); return .handled }
+            if c == "," || c == "." { self.press(","); return .handled }
+            return .ignored
+        }
+    }
+
+    private var keys: some View {
         VStack(spacing: 0) {
             ForEach(rows, id: \.self) { row in
                 HStack(spacing: 0) {
@@ -328,18 +404,6 @@ private struct AmountKeypad: View {
                     }
                 }
             }
-        }
-        .focusable()
-        .focused($focused)
-        .focusEffectDisabled()
-        .onAppear { focused = true }
-        .onKeyPress { press in
-            if press.key == .delete { self.press("⌫"); return .handled }
-            if press.key == .return { submit(); return .handled }
-            let c = press.characters
-            if c.count == 1, "0123456789".contains(c) { self.press(c); return .handled }
-            if c == "," || c == "." { self.press(","); return .handled }
-            return .ignored
         }
     }
 

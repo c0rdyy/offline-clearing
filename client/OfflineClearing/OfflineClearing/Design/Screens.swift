@@ -173,15 +173,54 @@ private struct ScanBeam: View {
 
 // MARK: - Синий экран с QR-кодом
 
+/// Синий фон #3040DF с волнами сверху и снизу.
+struct BlueWaves: View {
+    var body: some View {
+        ZStack {
+            Theme.primary
+            VStack(spacing: 0) {
+                Image("BlueWaveTop").resizable().scaledToFill().frame(height: 197).clipped()
+                Spacer(minLength: 0)
+                Image("BlueWaveBottom").resizable().scaledToFill().frame(height: 347).clipped()
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// Синий экран (#3040DF) с волнами сверху и снизу: крестик и заголовок белым,
 /// содержимое по центру и белая кнопка внизу.
 struct BlueCodeScreen<Content: View, Actions: View>: View {
     let title: String
+    /// Правая колонка «Сведения об операции» на Mac (кадры «macOS · maccode, macreceive»).
+    var details: MacDetails? = nil
     let onClose: () -> Void
     @ViewBuilder var content: () -> Content
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
+        #if os(macOS)
+        MacPanelLayout(title: title, details: details, onClose: onClose) {
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 0) { content() }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 36)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                VStack(spacing: 12) { actions() }
+                    .padding(.horizontal, 36)
+                    .padding(.bottom, 36)
+            }
+            .background { BlueWaves() }
+            .clipShape(RoundedRectangle(cornerRadius: 26))
+        }
+        #else
+        phone
+        #endif
+    }
+
+    private var phone: some View {
         VStack(spacing: 0) {
             ZStack {
                 Text(title).textStyle(Theme.navTitle).foregroundStyle(.white)
@@ -205,18 +244,7 @@ struct BlueCodeScreen<Content: View, Actions: View>: View {
                 .padding(.horizontal, Theme.screenPadding)
                 .padding(.bottom, 16)
         }
-        .background {
-            ZStack {
-                Theme.primary
-                VStack(spacing: 0) {
-                    Image("BlueWaveTop").resizable().scaledToFill().frame(height: 197).clipped()
-                    Spacer()
-                    Image("BlueWaveBottom").resizable().scaledToFill().frame(height: 347).clipped()
-                }
-                .accessibilityHidden(true)
-            }
-            .ignoresSafeArea()
-        }
+        .background { BlueWaves().ignoresSafeArea() }
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
@@ -251,4 +279,81 @@ struct QRPlate: View {
 /// Короткий код с пробелами между символами: «B 7 D 2».
 func spacedCode(_ code: String) -> String {
     code.map(String.init).joined(separator: " ")
+}
+
+// MARK: - Две колонки на Mac
+
+/// Правая колонка экранов Mac: заголовок 22, таблица, пояснение (кадры «macOS · macpay,
+/// maccode, macreceive, macprofile»).
+struct MacDetails {
+    var title = "Сведения об операции"
+    var rows: [InfoRow]
+    var hint = ""
+    var closeTitle = "К кошельку"
+
+    /// Сведения об устройстве, как в макете: участник, платформа, подтверждение.
+    static func device(_ name: String, title: String = "Сведения об операции", hint: String = "",
+                       closeTitle: String = "К кошельку") -> MacDetails {
+        MacDetails(title: title, rows: [
+            InfoRow(label: "Участник", value: name),
+            InfoRow(label: "Платформа", value: "macOS"),
+            InfoRow(label: "Подтверждение", value: "Touch ID"),
+        ], hint: hint, closeTitle: closeTitle)
+    }
+}
+
+/// Заголовок 22, таблица и пояснение правой колонки на Mac.
+struct MacDetailsColumn: View {
+    let details: MacDetails
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(details.title).font(Theme.font(22, .bold)).tracking(-0.6)
+                .foregroundStyle(Theme.text)
+            InfoCard(rows: details.rows).padding(.top, 18)
+            if !details.hint.isEmpty {
+                Text(details.hint).font(Theme.font(16)).tracking(-0.35)
+                    .foregroundStyle(Theme.secondary)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 40)
+            }
+        }
+    }
+}
+
+/// Экран раздела на Mac: заголовок 32, слева панель 441 × 632 со скруглением 26,
+/// справа колонка 396 со сведениями и кнопкой возврата.
+struct MacPanelLayout<Panel: View>: View {
+    let title: String
+    var details: MacDetails?
+    let onClose: () -> Void
+    @ViewBuilder var panel: () -> Panel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(Theme.font(32, .bold)).tracking(-1.3).foregroundStyle(Theme.text)
+                .padding(.top, 28)
+            HStack(alignment: .top, spacing: 54) {
+                panel()
+                    .frame(width: 441)
+                    .frame(minHeight: 520, maxHeight: 632)
+                VStack(alignment: .leading, spacing: 0) {
+                    if let details {
+                        MacDetailsColumn(details: details).padding(.top, 64)
+                    }
+                    Spacer(minLength: 24)
+                    Button(details?.closeTitle ?? "Закрыть", action: onClose).buttonStyle(.action(.surface))
+                }
+                .frame(width: 396)
+                .frame(maxHeight: 632)
+            }
+            .padding(.top, 27)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 44)
+        .padding(.bottom, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.white)
+    }
 }
