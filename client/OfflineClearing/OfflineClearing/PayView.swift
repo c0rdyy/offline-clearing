@@ -3,6 +3,7 @@
 // «Подписать» с Face ID / Touch ID → запись в журнал → QR-код транзакции.
 // Сеть не нужна. Если есть незавершенная оплата, сразу показывается ее код.
 import SwiftUI
+import os
 import ClearingProtocol
 import ClientCrypto
 import ClientJournal
@@ -26,6 +27,10 @@ struct PayView: View {
     @State private var message = ""
     @State private var busy = false
     @State private var loaded = false
+    /// Поле суммы получает фокус сразу: на iPhone открывается клавиатура,
+    /// на Mac можно печатать без щелчка по полю.
+    @FocusState private var amountFocused: Bool
+    private static let log = Logger(subsystem: "ru.diplom.OfflineClearing", category: "PayView")
 
     var body: some View {
         ScrollView {
@@ -56,7 +61,10 @@ struct PayView: View {
             AppSyncController.shared.entriesChanged()
         }
         .onChange(of: scanner.result) { _, result in
-            if case let .payee(code)? = result { show(.amount(code)) }
+            if case let .payee(code)? = result {
+                Self.log.info("Код получателя распознан, показан ввод суммы")
+                show(.amount(code))
+            }
         }
     }
 
@@ -100,6 +108,8 @@ struct PayView: View {
                 #if os(iOS)
                 .keyboardType(.decimalPad)
                 #endif
+                .focused($amountFocused)
+                .onAppear { amountFocused = true }
                 .onSubmit { sign(payee) }
             if let available {
                 Text("Остаток лимита: \(Money.format(available))")
