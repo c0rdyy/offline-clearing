@@ -1,35 +1,228 @@
-// «Служебное»: сведения об участнике и сброс регистрации, проверки этапов C1–C6
-// (сканер, ключ устройства, журнал, самопроверка модуля протокола), замеры этапа D2.
-// Профиль и пополнение резерва (US-7) — экран «Профиль» (ProfileView).
+// «Служебное» (новый дизайн — docs/12, шаг 10, кадры «Служебное · service, testLog,
+// reset»): размеры записей протокола, проверки этапов C1–C6 (сканер, ключ устройства,
+// журнал, самопроверка модуля протокола), замеры этапа D2 и сброс регистрации.
+// На iPhone открывается из профиля и до регистрации — с экрана регистрации,
+// на Mac — пункт боковой панели.
 import SwiftUI
 import ClearingProtocol
+import ClientJournal
 import ClientNetwork
 
 struct ServiceView: View {
     @Binding var profile: ParticipantProfile?
+
+    private enum Route: Hashable { case scan, key, journal, measure, sync }
+
+    /// Почему сброс не выполнен: незавершенная оплата или записи не на сервере.
+    private struct ResetBlock: Equatable {
+        let message: String
+        let unsynced: Int
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var route: Route?
+    @State private var confirmReset = false
+    @State private var resetBlock: ResetBlock?
+    @State private var resetError = ""
+
+    var body: some View {
+        Group {
+            if let block = resetBlock {
+                ResultScreen(stamp: ResultStamp(icon: .alert, tone: .error), title: "Сброс недоступен",
+                             message: block.message, onClose: { resetBlock = nil }) {
+                    if block.unsynced > 0 {
+                        InfoCard(rows: [InfoRow(label: "Не передано", value: RuFormat.records(block.unsynced))])
+                    }
+                } actions: {
+                    if block.unsynced > 0, profile != nil {
+                        Button {
+                            resetBlock = nil
+                            route = .sync
+                        } label: { ActionLabel("Синхронизировать", icon: .sync) }
+                            .buttonStyle(.action())
+                    } else {
+                        Button("Понятно") { resetBlock = nil }.buttonStyle(.action())
+                    }
+                }
+            } else {
+                content
+            }
+        }
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+        .navigationDestination(item: $route) { route in
+            switch route {
+            case .scan:
+                ScanCheckView()
+            case .key:
+                DiagnosticList(title: "Ключ устройства") { DeviceKeySection(registered: profile != nil) }
+            case .journal:
+                JournalCheckView()
+            case .measure:
+                MeasureScreen()
+            case .sync:
+                if let current = profile {
+                    SyncView(profile: current) { profile = $0 }
+                }
+            }
+        }
+        .alert("Сбросить регистрацию?", isPresented: $confirmReset) {
+            Button("Сбросить", role: .destructive, action: reset)
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Ключ устройства и профиль будут удалены. Для новой регистрации понадобится новый код от оператора.")
+        }
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            #if os(iOS)
+            NavHeader(title: "Служебное") { dismiss() }
+            #endif
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    #if os(macOS)
+                    Text("Служебное").font(Theme.font(32, .bold)).tracking(-1.3).foregroundStyle(Theme.text)
+                        .padding(.top, 30)
+                    #endif
+                    InfoCard(rows: [
+                        InfoRow(label: "Версия протокола", value: "\(protocolVersion)"),
+                        InfoRow(label: "Сертификат", value: bytes(Certificate.size)),
+                        InfoRow(label: "Транзакция", value: bytes(ClearingProtocol.Transaction.size)),
+                        InfoRow(label: "Код транзакции", value: bytes(TransactionCode.size)),
+                    ])
+                    .padding(.top, 24)
+                    VStack(spacing: 16) {
+                        link("Проверка сканера", icon: .scan, to: .scan)
+                        link("Ключ устройства", icon: .lock, to: .key)
+                        link("Проверка журнала", icon: .clock, to: .journal)
+                        link("Замеры и самопроверка", icon: .service, to: .measure)
+                    }
+                    .padding(.top, 24)
+                    if let profile {
+                        Text("Участник \(profile.name) · \(shortCode(profile.participantId))")
+                            .font(Theme.caption).foregroundStyle(Theme.secondary)
+                            .padding(.top, 24)
+                    }
+                    if !resetError.isEmpty {
+                        NoticeCard(icon: .alert, text: resetError, tone: .error).padding(.top, 12)
+                    }
+                }
+                .padding(.horizontal, Theme.screenPadding)
+                .padding(.bottom, 16)
+                .frame(maxWidth: 640, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if profile != nil {
+                Button("Сбросить регистрацию") { confirmReset = true }
+                    .buttonStyle(.action(.danger))
+                    .frame(maxWidth: 520)
+                    .padding(.horizontal, Theme.screenPadding)
+                    .padding(.bottom, 16)
+            }
+        }
+        .background(Color.white)
+    }
+
+    private func link(_ title: String, icon: Icon, to destination: Route) -> some View {
+        Button { route = destination } label: { ActionLabel(title, icon: icon) }
+            .buttonStyle(.action(.outline))
+    }
+
+    private func bytes(_ count: Int) -> String {
+        "\(count) " + RuFormat.plural(count, "байт", "байта", "байт")
+    }
+
+    /// Записи прежнего участника после сброса уйдут от имени нового, и узел их
+    /// отклонит: входящие платежи и незавершенная оплата пропали бы.
+    private func reset() {
+        resetError = ""
+        do {
+            let unsynced = try AppJournal.journal().unsyncedCount()
+            if let current = profile, try AppJournal.payer(for: current).pending() != nil {
+                resetBlock = ResetBlock(message: "Сначала завершите оплату: покажите её код получателю.",
+                                        unsynced: unsynced)
+                return
+            }
+            guard unsynced == 0 else {
+                resetBlock = ResetBlock(message: "Сначала передайте все записи на сервер,\nиначе эти платежи не дойдут до узла.",
+                                        unsynced: unsynced)
+                return
+            }
+            try deleteRegistration(profiles: AppProfile.store, keys: AppKeys.manager, syncKeys: AppKeys.syncManager)
+            profile = nil
+            AppNotifications.shared.registrationRemoved()
+        } catch {
+            resetError = "\(error)"
+        }
+    }
+}
+
+// MARK: - Проверки
+
+/// Прежние разделы проверок (List) на экране со своим заголовком.
+struct DiagnosticList<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        List { content() }
+            .navigationTitle(title)
+            #if os(iOS)
+            .toolbar(.visible, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+    }
+}
+
+/// «Проверка журнала» (кадр «testLog»): число записей и проверка цепочки entry_hash.
+private struct JournalCheckView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var count = 0
+    @State private var error: String?
+
+    var body: some View {
+        ResultScreen(stamp: ResultStamp(icon: error == nil ? .shield : .alert, tone: error == nil ? .success : .error),
+                     title: "Проверка журнала",
+                     message: error == nil ? "Проверка завершена." : "Цепочка журнала нарушена.",
+                     onClose: { dismiss() }) {
+            InfoCard(rows: [
+                InfoRow(label: "Записей", value: "\(count)"),
+                InfoRow(label: "Цепочка хешей", value: error == nil ? "Верна" : "Нарушена",
+                        valueColor: error == nil ? Theme.text : Theme.error),
+            ])
+            if let error {
+                Text(error).font(Theme.caption).foregroundStyle(Theme.error).padding(.top, 12)
+            }
+        } actions: {
+            Button("К диагностике") { dismiss() }.buttonStyle(.action())
+        }
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
+        .onAppear(perform: check)
+    }
+
+    private func check() {
+        do {
+            let journal = try AppJournal.journal()
+            count = try journal.records().count
+            _ = try journal.verifyChain()
+            error = nil
+        } catch {
+            self.error = "\(error)"
+        }
+    }
+}
+
+/// «Замеры и самопроверка» (кадр «test»): замеры этапа D2 и самопроверка модуля протокола.
+private struct MeasureScreen: View {
     @State private var results: [SelfCheck.Result] = []
 
     var body: some View {
-        List {
-            if profile != nil {
-                RegistrationSection(profile: $profile)
-            }
-            Section("Камера") {
-                NavigationLink {
-                    ScanCheckView()
-                } label: {
-                    Label("Проверка сканера", systemImage: "qrcode.viewfinder")
-                }
-            }
-            Section("Размеры записей") {
-                LabeledContent("Версия протокола", value: "\(protocolVersion)")
-                LabeledContent("Сертификат", value: "\(Certificate.size) байт")
-                LabeledContent("Транзакция", value: "\(ClearingProtocol.Transaction.size) байт")
-                LabeledContent("Код транзакции", value: "\(TransactionCode.size) байт")
-            }
+        DiagnosticList(title: "Замеры и самопроверка") {
             MeasureSection()
-            DeviceKeySection(registered: profile != nil)
-            JournalSection()
             Section("Самопроверка модуля протокола") {
                 ForEach(results) { result in
                     Label {
@@ -40,14 +233,14 @@ struct ServiceView: View {
                             }
                         }
                     } icon: {
-                        Image(systemName: result.passed ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                            .foregroundStyle(result.passed ? .green : .red)
+                        AppIcon(icon: result.passed ? .check : .alert, size: 18)
+                            .foregroundStyle(result.passed ? Theme.done : Theme.error)
                     }
                 }
-                Button("Проверить еще раз") { results = SelfCheck.run() }
+                Button("Проверить ещё раз") { results = SelfCheck.run() }
             }
+            JournalSection()
         }
-        .navigationTitle("Служебное")
         .onAppear { results = SelfCheck.run() }
     }
 }

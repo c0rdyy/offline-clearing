@@ -1,61 +1,61 @@
-// «Проверка сканера» (этап C6): читает любой код программы — получателя или
-// платежа — и показывает, что в нем. Критерий C6: Mac читает код с экрана iPhone
-// и наоборот. Временный экран; дальше сканер встроится в оплату (C7) и прием (C8).
+// «Проверка сканера» (этап C6, новый дизайн — кадр «Служебное · testScan»): читает
+// любой код программы, получателя или платежа, и показывает, что в нем.
+// Критерий C6: Mac читает код с экрана iPhone и наоборот.
 import SwiftUI
 import ClearingProtocol
 import ClientQR
 
 struct ScanCheckView: View {
+    @Environment(\.dismiss) private var dismiss
     @StateObject private var scanner = QRScanner(expected: [.payee, .transaction])
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                ScannerView(scanner: scanner)
-
-                if let result = scanner.result {
-                    GroupBox {
-                        VStack(alignment: .leading, spacing: 6) {
-                            details(result)
-                            if let text = scanner.text, let seconds = scanner.seconds {
-                                Text("\(text.count) символов, прочитано за \(String(format: "%.1f", seconds)) с")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
-                    } label: {
-                        Label("Прочитано", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    }
+        Group {
+            if let result = scanner.result {
+                ResultScreen(stamp: ResultStamp(icon: .shield, tone: .success), title: "Код прочитан",
+                             message: readMessage, onClose: { dismiss() }) {
+                    InfoCard(rows: rows(result))
+                } actions: {
+                    Button { scanner.start() } label: { ActionLabel("Сканировать ещё", icon: .scan) }
+                        .buttonStyle(.action(.softAccent))
+                    Button("К диагностике") { dismiss() }.buttonStyle(.action())
                 }
-
-                Button(scanner.result == nil ? "Запустить камеру" : "Сканировать еще") { scanner.start() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+            } else {
+                ScannerScreen(scanner: scanner, title: "Проверка сканера",
+                              subtitle: "Наведите камеру на код получателя или код платежа.",
+                              wrongCodeMessage: "Этот QR-код не относится к программе.",
+                              onClose: { dismiss() })
             }
-            .padding()
         }
-        .navigationTitle("Проверка сканера")
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
         .onAppear { scanner.start() }
         .onDisappear { scanner.stop() }
     }
 
-    @ViewBuilder
-    private func details(_ result: QRContent.Scanned) -> some View {
+    private var readMessage: String {
+        guard let text = scanner.text, let seconds = scanner.seconds else { return "Сканер работает." }
+        return "\(text.count) символов, прочитано за \(String(format: "%.1f", seconds)) с."
+    }
+
+    private func rows(_ result: QRContent.Scanned) -> [InfoRow] {
         switch result {
         case let .payee(code):
-            LabeledContent("Вид", value: "код получателя")
-            LabeledContent("Получатель", value: code.name)
-            LabeledContent("Короткий код", value: code.shortCode)
-            Text(code.payeeId.uuidString.lowercased()).font(.caption.monospaced())
+            return [
+                InfoRow(label: "Вид", value: "Код получателя"),
+                InfoRow(label: "Имя", value: code.name),
+                InfoRow(label: "Код", value: spacedCode(code.shortCode)),
+            ]
         case let .transaction(code):
             let tx = code.transaction
-            LabeledContent("Вид", value: "код платежа")
-            LabeledContent("Сумма", value: Money.format(tx.amount))
-            LabeledContent("Номер платежа", value: "\(tx.seq)")
-            LabeledContent("Плательщик", value: String(tx.payerId.uuidString.lowercased().prefix(8)) + "…")
-            LabeledContent("Получатель", value: String(tx.payeeId.uuidString.lowercased().prefix(8)) + "…")
+            return [
+                InfoRow(label: "Вид", value: "Код платежа"),
+                InfoRow(label: "Сумма", value: Money.format(tx.amount)),
+                InfoRow(label: "Номер платежа", value: "\(tx.seq)"),
+                InfoRow(label: "Плательщик", value: shortCode(tx.payerId)),
+                InfoRow(label: "Получатель", value: shortCode(tx.payeeId)),
+            ]
         }
     }
 }
