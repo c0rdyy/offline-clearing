@@ -428,9 +428,9 @@ struct BottomActions<Content: View>: View {
 // MARK: - Экран результата
 
 /// «Штамп» 91 pt со значком 45 pt: успех (зеленый), ошибка (красный),
-/// нейтральный (поверхность, например «Записей пока нет»).
+/// нейтральный (поверхность), синий («Синхронизация»).
 struct ResultStamp: View {
-    enum Tone { case success, error, neutral }
+    enum Tone { case success, error, neutral, accent }
 
     let icon: Icon
     var tone: Tone = .success
@@ -447,6 +447,7 @@ struct ResultStamp: View {
         case .success: return Theme.done
         case .error: return Theme.error
         case .neutral: return Theme.text
+        case .accent: return Theme.primary
         }
     }
 
@@ -455,6 +456,7 @@ struct ResultStamp: View {
         case .success: return Theme.doneSoft
         case .error: return Theme.errorSoft
         case .neutral: return Theme.surface
+        case .accent: return Theme.primarySoft
         }
     }
 }

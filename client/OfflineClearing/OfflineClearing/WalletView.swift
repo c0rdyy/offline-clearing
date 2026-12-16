@@ -318,7 +318,14 @@ struct WalletView: View {
             parts.append("Ещё не было")
         }
         let queued = summary?.unsyncedCount ?? 0
-        parts.append(queued > 0 ? "\(RuFormat.records(queued)) в очереди" : "очередь пуста")
+        if queued > 0 {
+            parts.append("\(RuFormat.records(queued)) в очереди")
+        } else if let report = AppJournal.syncState.load().lastReport,
+                  !recent.isEmpty, recent.allSatisfy({ $0.status == .cleared }) {
+            parts.append("Клиринг № \(report.runId) завершён")
+        } else {
+            parts.append(recent.isEmpty ? "Записей нет" : "Все записи на сервере")
+        }
         if !autoSyncEnabled { parts.append("вручную") }
         return parts.joined(separator: " · ")
     }
