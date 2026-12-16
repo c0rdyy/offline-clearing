@@ -95,7 +95,7 @@ struct JournalView: View {
                             .padding(.bottom, 6)
                         ForEach(day.items) { item in
                             Button { route = .detail(item.index) } label: {
-                                JournalRowView(item: item, subtitle: "\(RuFormat.time(item.createdAt))  ·  № \(item.seq)")
+                                JournalRowView(item: item, subtitle: RuFormat.time(item.createdAt))
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -202,7 +202,7 @@ struct JournalView: View {
 // MARK: - Таблица Mac
 
 /// Таблица журнала на Mac (кадры «macOS · mac, maclog»): шапка на #F4F5F9 высотой 48,
-/// строки по 72 pt — контрагент, время и номер, сумма, статус и стрелка.
+/// строки по 72 pt — контрагент, время, сумма, статус и стрелка.
 struct MacJournalTable: View {
     let items: [JournalItem]
     var onSelect: (JournalItem) -> Void = { _ in }
@@ -237,7 +237,7 @@ struct MacJournalTable: View {
             Text(incoming ? "От \(item.counterparty)" : "Оплата \(item.counterparty)")
                 .font(Theme.font(15, .bold)).foregroundStyle(Theme.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Text("\(RuFormat.time(item.createdAt))   ·   № \(item.seq)")
+            Text(RuFormat.rowTime(item.createdAt))
                 .font(Theme.row).monospacedDigit().foregroundStyle(Theme.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text((incoming ? "+" : "−") + Money.format(item.amount))

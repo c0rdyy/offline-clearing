@@ -596,13 +596,13 @@ struct DesignSystemPreview: View {
                 Button {} label: { ActionLabel("Показать код", icon: .qr) }.buttonStyle(.action())
 
                 VStack(spacing: 0) {
-                    JournalRowView(title: "Оплата B7D2", subtitle: "09:42  ·  № 3", amount: -120_000,
+                    JournalRowView(title: "Оплата B7D2", subtitle: "09:42", amount: -120_000,
                                    incoming: false, status: .unsynced)
                     Divider().overlay(Theme.line).padding(.leading, 52)
-                    JournalRowView(title: "От CA31", subtitle: "08:54  ·  № 4", amount: 80_000,
+                    JournalRowView(title: "От CA31", subtitle: "08:54", amount: 80_000,
                                    incoming: true, status: .synced)
                     Divider().overlay(Theme.line).padding(.leading, 52)
-                    JournalRowView(title: "От 83A9", subtitle: "19:20  ·  № 9", amount: 65_000,
+                    JournalRowView(title: "От 83A9", subtitle: "19:20", amount: 65_000,
                                    incoming: true, status: .cleared)
                 }
                 NoticeCard(icon: .shield, text: "Целостность журнала проверена.\nВсе 5 записей связаны.",
