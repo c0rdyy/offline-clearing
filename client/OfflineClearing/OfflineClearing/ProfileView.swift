@@ -23,8 +23,8 @@ struct ProfileView: View {
                 #if os(macOS)
                 HStack(alignment: .top, spacing: 54) {
                     column(shown).frame(width: 441)
-                    MacDetailsColumn(details: .device(shown.name, title: "Устройство",
-                                                      hint: "Для пополнения резерва нужен интернет."))
+                    MacDetailsColumn(details: .hint("Пополнение резерва",
+                                                    "Для пополнения резерва нужен интернет."))
                         .frame(width: 396)
                         .padding(.top, 76)
                 }

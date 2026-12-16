@@ -297,14 +297,10 @@ struct MacDetails {
     var hint = ""
     var closeTitle = "К кошельку"
 
-    /// Сведения об устройстве, как в макете: участник, платформа, подтверждение.
-    static func device(_ name: String, title: String = "Сведения об операции", hint: String = "",
-                       closeTitle: String = "К кошельку") -> MacDetails {
-        MacDetails(title: title, rows: [
-            InfoRow(label: "Участник", value: name),
-            InfoRow(label: "Платформа", value: "macOS"),
-            InfoRow(label: "Подтверждение", value: "Touch ID"),
-        ], hint: hint, closeTitle: closeTitle)
+    /// Колонка только с подсказкой, без таблицы. Строки «Платформа» и «Подтверждение»
+    /// из макета убраны: пользователю они ничего не сообщают.
+    static func hint(_ title: String, _ text: String, closeTitle: String = "К кошельку") -> MacDetails {
+        MacDetails(title: title, rows: [], hint: text, closeTitle: closeTitle)
     }
 }
 
@@ -316,13 +312,15 @@ struct MacDetailsColumn: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(details.title).font(Theme.font(22, .bold)).tracking(-0.6)
                 .foregroundStyle(Theme.text)
-            InfoCard(rows: details.rows).padding(.top, 18)
+            if !details.rows.isEmpty {
+                InfoCard(rows: details.rows).padding(.top, 18)
+            }
             if !details.hint.isEmpty {
                 Text(details.hint).font(Theme.font(16)).tracking(-0.35)
                     .foregroundStyle(Theme.secondary)
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 40)
+                    .padding(.top, details.rows.isEmpty ? 12 : 40)
             }
         }
     }

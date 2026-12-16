@@ -93,7 +93,7 @@ struct PayView: View {
     private func amountStep(_ payee: PayeeCode) -> some View {
         #if os(macOS)
         MacPanelLayout(title: "Сумма оплаты",
-                       details: .device(profile.name, hint: "Сверьте имя и код с получателем. Подтвердите сумму на этом Mac."),
+                       details: .hint("Как оплатить", "Сверьте имя и код с получателем, введите сумму и подтвердите её Touch ID."),
                        onClose: { dismiss() }) {
             VStack(spacing: 0) {
                 InitialsAvatar(name: payee.name, size: 59).padding(.top, 50)

@@ -18,7 +18,7 @@ struct ReceiveView: View {
 
     var body: some View {
         BlueCodeScreen(title: "Получить",
-                       details: .device(profile.name, hint: "Покажите этот код плательщику. Затем отсканируйте его код оплаты."),
+                       details: .hint("Как получить", "Покажите этот код плательщику. Затем отсканируйте его код оплаты."),
                        onClose: { dismiss() }) {
             Text(profile.name)
                 .font(Theme.font(22, .bold)).tracking(-0.5)
