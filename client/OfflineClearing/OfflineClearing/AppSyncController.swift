@@ -45,7 +45,8 @@ final class AppSyncController {
     @ObservationIgnored private var clearingTask: Task<Void, Never>?
     @ObservationIgnored private var clearingWakeupAt: Int64?
     @ObservationIgnored private var monitor: NWPathMonitor?
-    @ObservationIgnored private var networkAvailable: Bool?
+    /// Есть ли сеть по NWPathMonitor; nil — монитор еще не ответил.
+    private(set) var networkAvailable: Bool?
     @ObservationIgnored private var launched = false
     /// Запрошена ручная синхронизация: без ключа синхронизации можно подписать ключом платежей.
     /// Сбрасывается в начале синхронизации, которая его использовала (ручной повод мог
@@ -53,6 +54,17 @@ final class AppSyncController {
     @ObservationIgnored private var manualRequested = false
 
     private init() {}
+
+    /// Связь для подписи на главном экране.
+    enum Connection { case online, noNetwork, nodeUnreachable }
+
+    /// Сети нет — «Без сети» сразу, по монитору. Сеть есть, но последняя попытка
+    /// синхронизации не дошла до узла — «Узел недоступен».
+    var connection: Connection {
+        if networkAvailable == false { return .noNetwork }
+        if state.offline { return .nodeUnreachable }
+        return .online
+    }
 
     // MARK: Поводы
 

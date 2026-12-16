@@ -231,12 +231,19 @@ struct WalletView: View {
 
     /// «Без сети» или «В сети» (состояние последней попытки связи с узлом).
     private var networkLabel: some View {
-        let offline = sync.state.offline
-        return HStack(spacing: 8) {
-            AppIcon(icon: offline ? .offline : .sync, size: 17)
-            Text(offline ? "Без сети" : "В сети").font(Theme.footnote).tracking(-0.31)
+        let connection = sync.connection
+        let text: String
+        switch connection {
+        case .online: text = "В сети"
+        case .noNetwork: text = "Без сети"
+        case .nodeUnreachable: text = "Узел недоступен"
         }
-        .foregroundStyle(Theme.secondary)
+        return HStack(spacing: 8) {
+            AppIcon(icon: connection == .online ? .sync : .offline, size: 17)
+            Text(text).font(Theme.footnote).tracking(-0.31)
+        }
+        .foregroundStyle(connection == .online ? Theme.secondary : Theme.queued)
+        .animation(.easeOut(duration: 0.2), value: text)
     }
 
     @ViewBuilder
