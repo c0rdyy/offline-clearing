@@ -174,6 +174,11 @@ struct RegistrationView: View {
                               message: "Проверьте код или запросите новый у оператора. Код действует 24 часа.")
             return
         }
+        if let error = error as? NodeClientError, error.code == "insufficient_funds" {
+            failure = Failure(title: "Недостаточно средств",
+                              message: "\(error.description). Уменьшите резерв или пополните счёт у оператора.")
+            return
+        }
         failure = Failure(title: "Не удалось зарегистрироваться", message: "\(error)")
     }
 }

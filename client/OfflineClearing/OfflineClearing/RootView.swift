@@ -101,7 +101,7 @@ private struct SectionContent: View {
             case .sync:
                 SyncView(profile: current) { profile = $0 }
             case .profile:
-                ProfileView(profile: current) { profile = $0 }
+                ProfileView(profile: $profile)
             case .service:
                 ServiceView(profile: $profile)
             }
