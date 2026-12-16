@@ -288,6 +288,8 @@ struct InfoRow: Identifiable {
 /// «Плательщик / Номер платежа / Принят» и карточки профиля).
 struct InfoCard: View {
     let rows: [InfoRow]
+    /// Фон карточки: #F4F5F9, на серой панели Mac белый (см. ResultScreen).
+    @Environment(\.infoCardBackground) private var background
 
     var body: some View {
         VStack(spacing: 0) {
@@ -297,7 +299,7 @@ struct InfoCard: View {
             }
         }
         .padding(.horizontal, 16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
+        .background(background, in: RoundedRectangle(cornerRadius: Theme.cardRadius))
     }
 
     @ViewBuilder private func rowView(_ row: InfoRow) -> some View {
@@ -525,8 +527,20 @@ struct ResultStamp: View {
     }
 }
 
+private struct InfoCardBackgroundKey: EnvironmentKey {
+    static let defaultValue = Theme.surface
+}
+
+extension EnvironmentValues {
+    var infoCardBackground: Color {
+        get { self[InfoCardBackgroundKey.self] }
+        set { self[InfoCardBackgroundKey.self] = newValue }
+    }
+}
+
 /// Экран результата из макета: крестик сверху, штамп, заголовок 29, пояснение,
-/// необязательное содержимое (сумма, таблица) и кнопки внизу.
+/// необязательное содержимое (сумма, таблица) и кнопки внизу. На Mac (кадры
+/// «macaccepted, macreceipt»): заголовок 32 в шапке, остальное в серой панели 441.
 struct ResultScreen<Content: View, Actions: View>: View {
     let stamp: ResultStamp
     let title: String
@@ -536,6 +550,40 @@ struct ResultScreen<Content: View, Actions: View>: View {
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
+        #if os(macOS)
+        MacPanelLayout(title: title, leading: .close, onClose: onClose) {
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        stamp.padding(.top, 60)
+                        Text(message)
+                            .font(Theme.row).tracking(-0.33)
+                            .foregroundStyle(Theme.secondary)
+                            .multilineTextAlignment(.center)
+                            .lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 28)
+                        content()
+                            .environment(\.infoCardBackground, Color.white)
+                            .padding(.top, 28)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 36)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                VStack(spacing: 12) { actions() }
+                    .padding(.horizontal, 36)
+                    .padding(.top, 12)
+                    .padding(.bottom, 36)
+            }
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26))
+        }
+        #else
+        phone
+        #endif
+    }
+
+    private var phone: some View {
         VStack(spacing: 0) {
             if let onClose {
                 HStack {

@@ -39,7 +39,11 @@ struct ScannerScreen: View {
                         Button("Продолжить") { scanner.start() }.buttonStyle(.action())
                     }
                 } else {
+                    #if os(macOS)
+                    macCamera
+                    #else
                     camera
+                    #endif
                 }
             }
         }
@@ -54,6 +58,41 @@ struct ScannerScreen: View {
         #else
         "Разрешите доступ к камере в настройках устройства."
         #endif
+    }
+
+    /// Сканер на Mac (кадры «macOS · macscan, macread»): заголовок 32 в шапке, темная
+    /// панель 441 с камерой 279 pt, справа подсказка. Код читается сам, без кнопки.
+    private var macCamera: some View {
+        MacPanelLayout(title: title, details: .hint("Как сканировать", subtitle), onClose: onClose) {
+            VStack(spacing: 0) {
+                Text("Камера Mac")
+                    .font(Theme.font(22, .bold)).tracking(-0.5)
+                    .foregroundStyle(.white)
+                    .padding(.top, 72)
+                ZStack {
+                    CameraPreview(session: scanner.session)
+                        .background(Color(hex: 0x323749))
+                    ScanCorners()
+                        .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .padding(10)
+                    ScanBeam(active: isScanning)
+                        .padding(.horizontal, 18)
+                    if scanner.state == .starting || scanner.state == .idle {
+                        ProgressView().tint(.white)
+                    }
+                }
+                .frame(width: 279, height: 279)
+                .clipShape(RoundedRectangle(cornerRadius: 25))
+                .padding(.top, 36)
+                Text(isScanning ? "Поместите код в рамку" : "Запуск камеры…")
+                    .font(Theme.body).tracking(-0.35)
+                    .foregroundStyle(Color(hex: 0xD6DAEC))
+                    .padding(.top, 28)
+                Spacer(minLength: 24)
+            }
+            .frame(maxWidth: .infinity)
+            .background(Color(hex: 0x181B27), in: RoundedRectangle(cornerRadius: 26))
+        }
     }
 
     private var camera: some View {
@@ -331,12 +370,13 @@ struct MacDetailsColumn: View {
 struct MacPanelLayout<Panel: View>: View {
     let title: String
     var details: MacDetails?
-    let onClose: () -> Void
+    var leading: Icon = .back
+    let onClose: (() -> Void)?
     @ViewBuilder var panel: () -> Panel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            MacPageTitle(title: title, onBack: onClose)
+            MacPageTitle(title: title, leading: leading, onBack: onClose)
                 .padding(.top, Theme.headerTop)
             HStack(alignment: .top, spacing: Theme.macGap) {
                 panel()
