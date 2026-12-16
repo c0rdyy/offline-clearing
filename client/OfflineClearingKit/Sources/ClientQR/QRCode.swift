@@ -75,9 +75,22 @@ public enum QRImage {
         let source = CIImage(cgImage: image)
         let background = CIImage(color: .white).cropped(to: source.extent.insetBy(dx: -margin, dy: -margin))
         let padded = source.composited(over: background)
-        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: context,
-                                  options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+        // Детектор создается долго (сотни миллисекунд), поэтому один на все вызовы;
+        // features(in:) не рассчитан на одновременные вызовы — по одному под замком.
+        detectorLock.lock()
+        defer { detectorLock.unlock() }
         return (detector?.features(in: padded) ?? []).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+    }
+
+    private static let detectorLock = NSLock()
+    private static let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: context,
+                                             options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+
+    /// То же, что make, но не на главном потоке: первый вызов поднимает CIContext,
+    /// и экран с кодом не должен ждать этого во время перехода.
+    public static func makeInBackground(_ text: String, correction: QRCorrection = .medium,
+                                        scale: CGFloat = 10) async -> CGImage? {
+        await Task.detached(priority: .userInitiated) { make(text, correction: correction, scale: scale) }.value
     }
 }
 #endif

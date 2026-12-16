@@ -37,6 +37,7 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
     private var filter: QRScanFilter
     private var active = false
     private var startedAt = Date()
+    private var lastHint: String?
     private static let log = Logger(subsystem: "ru.diplom.OfflineClearing", category: "QRScanner")
 
     public init(expected: Set<QRKind> = [.payee, .transaction]) {
@@ -91,6 +92,7 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
             }
             let name = (self.session.inputs.first as? AVCaptureDeviceInput)?.device.localizedName ?? "камера"
             self.filter.reset()
+            self.lastHint = nil
             self.startedAt = Date()
             self.active = true
             if !self.session.isRunning { self.session.startRunning() }
@@ -113,6 +115,12 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
     private func configure(_ device: AVCaptureDevice) -> Bool {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
+        #if os(iOS)
+        // По умолчанию iPhone отдает кадры 1920×1080, и распознавание каждого кадра
+        // нагружает процессор так, что экран подтормаживает. Для QR-кода на экране
+        // телефона в 15–30 см хватает 1280×720.
+        if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
+        #endif
         guard let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else { return false }
         session.addInput(input)
         let output = AVCaptureVideoDataOutput()
@@ -161,6 +169,9 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
                 }
             }
         case let .rejected(reason):
+            // Подсказку отправляем на главный поток только при изменении, а не на каждом кадре.
+            guard reason != lastHint else { return }
+            lastHint = reason
             publish { $0.hint = reason }
         case .ignored:
             break

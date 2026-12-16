@@ -15,6 +15,7 @@ struct PaymentCodeView: View {
 
     @State private var image: CGImage?
     @State private var askDone = false
+    @State private var failed = false
 
     var body: some View {
         BlueCodeScreen(title: "QR-код оплаты", details: MacDetails(rows: [
@@ -35,7 +36,7 @@ struct PaymentCodeView: View {
                 .font(Theme.font(45, .bold)).tracking(-1.8).monospacedDigit()
                 .foregroundStyle(.white)
                 .padding(.top, 14)
-            QRPlate(image: image, label: "QR-код оплаты")
+            QRPlate(image: image, failed: failed, label: "QR-код оплаты")
                 .padding(.top, 26)
             Text("Покажите код получателю")
                 .font(Theme.font(19, .bold)).tracking(-0.4)
@@ -59,9 +60,11 @@ struct PaymentCodeView: View {
         } message: {
             Text("Если нажать раньше времени, код можно открыть снова в журнале, в карточке этого платежа.")
         }
-        .onAppear {
+        .task(id: payment.qr) {
             // Код транзакции 470 символов: коррекция L, чтобы модули были крупнее.
-            image = QRImage.make(payment.qr, correction: .low)
+            // Картинка строится не на главном потоке, чтобы переход на экран не подвисал.
+            image = await QRImage.makeInBackground(payment.qr, correction: .low)
+            failed = image == nil
         }
     }
 }

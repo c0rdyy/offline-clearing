@@ -14,6 +14,7 @@ struct ReceiveView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var image: CGImage?
     @State private var problem = ""
+    @State private var failed = false
     @State private var scanning = false
 
     var body: some View {
@@ -34,7 +35,7 @@ struct ReceiveView: View {
                 .foregroundStyle(.white)
                 .padding(.top, 14)
                 .accessibilityLabel("Короткий код \(spacedCode(shortCode(profile.participantId)))")
-            QRPlate(image: image, label: "QR-код получателя \(profile.name)")
+            QRPlate(image: image, failed: failed, label: "QR-код получателя \(profile.name)")
                 .padding(.top, 26)
             Text("Покажите код плательщику")
                 .font(Theme.font(19, .bold)).tracking(-0.4)
@@ -66,28 +67,35 @@ struct ReceiveView: View {
                 dismiss()
             }
         }
-        .onAppear(perform: build)
+        .task(id: profile.participantId) {
+            let built = await Self.build(id: profile.participantId, name: profile.name)
+            image = built.image
+            failed = built.image == nil
+            problem = built.problem
+        }
     }
 
     /// Построить код и прочитать его обратно с картинки: проверка, что в коде
-    /// именно идентификатор и имя этого участника.
-    private func build() {
-        do {
-            let text = try QRContent.payee(id: profile.participantId, name: profile.name)
-            image = QRImage.make(text, correction: .medium)
-            guard let image, let read = QRImage.read(image).first else {
-                problem = "Код не читается с картинки"
-                return
+    /// именно идентификатор и имя этого участника. Выполняется не на главном потоке:
+    /// построение и особенно чтение QR-кода с картинки занимают заметное время, и
+    /// на главном потоке экран «Получить» открывался с подвисанием.
+    private static func build(id: UUID, name: String) async -> (image: CGImage?, problem: String) {
+        await Task.detached(priority: .userInitiated) { () -> (image: CGImage?, problem: String) in
+            do {
+                let text = try QRContent.payee(id: id, name: name)
+                guard let image = QRImage.make(text, correction: .medium) else { return (nil, "") }
+                guard let read = QRImage.read(image).first else {
+                    return (image, "Код не читается с картинки")
+                }
+                guard case let .payee(code) = try QRContent.parse(read),
+                      code.payeeId == id, code.name == name else {
+                    return (image, "В коде не те данные")
+                }
+                return (image, "")
+            } catch {
+                return (nil, "\(error)")
             }
-            guard case let .payee(code) = try QRContent.parse(read),
-                  code.payeeId == profile.participantId, code.name == profile.name else {
-                problem = "В коде не те данные"
-                return
-            }
-            problem = ""
-        } catch {
-            problem = "\(error)"
-        }
+        }.value
     }
 }
 

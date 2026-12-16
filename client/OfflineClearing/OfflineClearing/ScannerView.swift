@@ -4,6 +4,19 @@ import SwiftUI
 import AVFoundation
 import ClientQR
 
+extension QRScanner {
+    /// Запустить камеру, когда закончится переход на экран. Запуск камеры во время
+    /// анимации перехода на iPhone дает рывки и подвисание. Если экран успели закрыть
+    /// (задача .task отменена), камера не запускается.
+    @MainActor func startAfterTransition() async {
+        #if os(iOS)
+        try? await Task.sleep(for: .milliseconds(350))
+        #endif
+        guard !Task.isCancelled else { return }
+        start()
+    }
+}
+
 struct ScannerView: View {
     @ObservedObject var scanner: QRScanner
 

@@ -65,7 +65,9 @@ struct PayView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .onAppear(perform: load)
+        .task {
+            if load() { await scanner.startAfterTransition() }
+        }
         .onDisappear {
             scanner.stop()
             // Подписанный платеж уходит на узел без нажатия «Синхронизировать» (этап E8).
@@ -274,20 +276,22 @@ struct PayView: View {
 
     // MARK: Действия
 
-    private func load() {
-        guard !loaded else { return }
+    /// Прочитать остаток и незавершенную оплату. Возвращает true, если нужна камера:
+    /// экран открыт впервые и незавершенной оплаты нет.
+    private func load() -> Bool {
+        guard !loaded else { return false }
         loaded = true
         do {
             let payer = try AppJournal.payer(for: profile)
             available = try payer.available()
             if let pending = try payer.pending() {
                 step = .code(pending)
-                return
+                return false
             }
         } catch {
             Self.log.error("Сводка оплаты не прочитана: \(String(describing: error), privacy: .public)")
         }
-        scanner.start()
+        return true
     }
 
     private func show(_ next: Step) {

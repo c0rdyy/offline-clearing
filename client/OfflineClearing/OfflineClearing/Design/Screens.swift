@@ -299,6 +299,8 @@ struct BlueCodeScreen<Content: View, Actions: View>: View {
 /// QR-код на белой подложке 287 pt со скруглением 25.
 struct QRPlate: View {
     let image: CGImage?
+    /// Код не построился. Пока картинки нет и ошибки нет, показывается индикатор.
+    var failed = false
     let label: String
 
     var body: some View {
@@ -309,6 +311,8 @@ struct QRPlate: View {
                     .resizable()
                     .scaledToFit()
                     .accessibilityLabel(label)
+            } else if !failed {
+                ProgressView()
             } else {
                 Text("Не удалось построить QR-код")
                     .font(Theme.row).foregroundStyle(Theme.error)

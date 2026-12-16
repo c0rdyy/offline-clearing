@@ -47,8 +47,8 @@ struct AcceptView: View {
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .onAppear {
-            if outcome == nil { scanner.start() }
+        .task {
+            if outcome == nil { await scanner.startAfterTransition() }
         }
         .onDisappear {
             scanner.stop()
