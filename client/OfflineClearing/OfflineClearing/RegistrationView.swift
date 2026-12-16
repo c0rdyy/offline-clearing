@@ -107,7 +107,7 @@ struct RegistrationView: View {
                         .padding(.top, 12)
                 }
             }
-            .padding(.horizontal, Theme.screenPadding)
+            .padding(.horizontal, Theme.pagePadding)
             .padding(.bottom, 24)
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)

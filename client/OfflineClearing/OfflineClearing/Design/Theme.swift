@@ -46,6 +46,39 @@ enum Theme {
 
     /// Поля экрана по краям (20 pt в кадрах iPhone).
     static let screenPadding: CGFloat = 20
+
+    // MARK: Сетка Mac (кадры раздела «06 macOS»)
+
+    /// Поле страницы: 20 на iPhone; на Mac 46 от боковой панели, как в кадрах (x 300 при панели 254).
+    #if os(macOS)
+    static let pagePadding: CGFloat = 46
+    #else
+    static let pagePadding: CGFloat = 20
+    #endif
+    /// Отступ шапки экрана сверху: 8 на iPhone, 28 на Mac.
+    #if os(macOS)
+    static let headerTop: CGFloat = 28
+    #else
+    static let headerTop: CGFloat = 8
+    #endif
+    /// Колонки Mac: левая 441, промежуток 54, правая 396, вместе 891.
+    static let macColumn: CGFloat = 441
+    static let macGap: CGFloat = 54
+    static let macSide: CGFloat = 396
+    static let macWidth: CGFloat = 891
+    /// От шапки до содержимого на Mac (в кадрах от заголовка до карточки остатка около 40).
+    static let macTitleGap: CGFloat = 36
+    /// Высота страницы Mac: шапка, отступ и панель 632 из кадров.
+    static let macPageHeight: CGFloat = headerTop + 40 + macTitleGap + 632
+
+    /// Отступ первого блока под шапкой: на iPhone свой в каждом кадре, на Mac один для всех.
+    static func pageTop(_ phone: CGFloat) -> CGFloat {
+        #if os(macOS)
+        return macTitleGap
+        #else
+        return phone
+        #endif
+    }
     /// Высота и скругление кнопок действий (56 / 16).
     static let buttonHeight: CGFloat = 56
     static let buttonRadius: CGFloat = 16

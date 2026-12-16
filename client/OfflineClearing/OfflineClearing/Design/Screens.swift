@@ -67,8 +67,8 @@ struct ScannerScreen: View {
                 }
             }
             .frame(height: 40)
-            .padding(.horizontal, Theme.screenPadding)
-            .padding(.top, 8)
+            .padding(.horizontal, Theme.pagePadding)
+            .padding(.top, Theme.headerTop)
             Spacer(minLength: 16)
             Text(title)
                 .font(Theme.font(24, .bold)).tracking(-0.6)
@@ -107,7 +107,7 @@ struct ScannerScreen: View {
                 .background(Color(hex: 0x303441), in: RoundedRectangle(cornerRadius: Theme.buttonRadius))
                 .contentShape(RoundedRectangle(cornerRadius: Theme.buttonRadius))
                 .buttonStyle(.plain)
-                .padding(.horizontal, Theme.screenPadding)
+                .padding(.horizontal, Theme.pagePadding)
                 .padding(.bottom, 16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -237,17 +237,17 @@ struct BlueCodeScreen<Content: View, Actions: View>: View {
                 }
             }
             .frame(height: 40)
-            .padding(.horizontal, Theme.screenPadding)
+            .padding(.horizontal, Theme.pagePadding)
             .padding(.top, 8)
             ScrollView {
                 VStack(spacing: 0) { content() }
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, Theme.screenPadding)
+                    .padding(.horizontal, Theme.pagePadding)
             }
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: 12) { actions() }
                 .frame(maxWidth: 520)
-                .padding(.horizontal, Theme.screenPadding)
+                .padding(.horizontal, Theme.pagePadding)
                 .padding(.bottom, 16)
         }
         .background { BlueWaves().ignoresSafeArea() }
@@ -295,12 +295,11 @@ struct MacDetails {
     var title = "Сведения об операции"
     var rows: [InfoRow]
     var hint = ""
-    var closeTitle = "К кошельку"
 
     /// Колонка только с подсказкой, без таблицы. Строки «Платформа» и «Подтверждение»
     /// из макета убраны: пользователю они ничего не сообщают.
-    static func hint(_ title: String, _ text: String, closeTitle: String = "К кошельку") -> MacDetails {
-        MacDetails(title: title, rows: [], hint: text, closeTitle: closeTitle)
+    static func hint(_ title: String, _ text: String) -> MacDetails {
+        MacDetails(title: title, rows: [], hint: text)
     }
 }
 
@@ -326,8 +325,9 @@ struct MacDetailsColumn: View {
     }
 }
 
-/// Экран раздела на Mac: заголовок 32, слева панель 441 × 632 со скруглением 26,
-/// справа колонка 396 со сведениями и кнопкой возврата.
+/// Экран раздела на Mac: кнопка «назад» и заголовок 32, слева панель 441 × 632
+/// со скруглением 26, справа колонка 396 со сведениями. Большая кнопка «К кошельку»
+/// из макета заменена кнопкой «назад» в шапке, как на остальных экранах.
 struct MacPanelLayout<Panel: View>: View {
     let title: String
     var details: MacDetails?
@@ -336,26 +336,21 @@ struct MacPanelLayout<Panel: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(Theme.font(32, .bold)).tracking(-1.3).foregroundStyle(Theme.text)
-                .padding(.top, 28)
-            HStack(alignment: .top, spacing: 54) {
+            MacPageTitle(title: title, onBack: onClose)
+                .padding(.top, Theme.headerTop)
+            HStack(alignment: .top, spacing: Theme.macGap) {
                 panel()
-                    .frame(width: 441)
+                    .frame(width: Theme.macColumn)
                     .frame(minHeight: 520, maxHeight: 632)
-                VStack(alignment: .leading, spacing: 0) {
-                    if let details {
-                        MacDetailsColumn(details: details).padding(.top, 64)
-                    }
-                    Spacer(minLength: 24)
-                    Button(details?.closeTitle ?? "Закрыть", action: onClose).buttonStyle(.action(.surface))
+                if let details {
+                    MacDetailsColumn(details: details)
+                        .frame(width: Theme.macSide, alignment: .leading)
                 }
-                .frame(width: 396)
-                .frame(maxHeight: 632)
             }
-            .padding(.top, 27)
+            .padding(.top, Theme.macTitleGap)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 44)
+        .padding(.horizontal, Theme.pagePadding)
         .padding(.bottom, 32)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.white)

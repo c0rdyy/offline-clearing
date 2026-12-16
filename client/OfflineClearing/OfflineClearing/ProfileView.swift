@@ -21,19 +21,22 @@ struct ProfileView: View {
         if let shown = profile {
             ScrollView {
                 #if os(macOS)
-                HStack(alignment: .top, spacing: 54) {
-                    column(shown).frame(width: 441)
-                    MacDetailsColumn(details: .hint("Пополнение резерва",
-                                                    "Для пополнения резерва нужен интернет."))
-                        .frame(width: 396)
-                        .padding(.top, 76)
+                VStack(alignment: .leading, spacing: 0) {
+                    MacPageTitle(title: "Профиль").padding(.top, Theme.headerTop)
+                    HStack(alignment: .top, spacing: Theme.macGap) {
+                        column(shown).frame(width: Theme.macColumn)
+                        MacDetailsColumn(details: .hint("Пополнение резерва",
+                                                        "Для пополнения резерва нужен интернет."))
+                            .frame(width: Theme.macSide, alignment: .leading)
+                    }
+                    .padding(.top, Theme.macTitleGap)
                 }
-                .padding(.horizontal, 44)
+                .padding(.horizontal, Theme.pagePadding)
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 #else
                 column(shown)
-                    .padding(.horizontal, Theme.screenPadding)
+                    .padding(.horizontal, Theme.pagePadding)
                     .padding(.bottom, 24)
                     .frame(maxWidth: 640, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,10 +102,8 @@ struct ProfileView: View {
                     .accessibilityLabel("Служебное")
             }
             .padding(.top, 8)
-            #else
-            Text("Профиль").font(Theme.font(32, .bold)).tracking(-1.3).foregroundStyle(Theme.text)
-                .padding(.top, 30)
             #endif
+            // На Mac заголовок «Профиль» стоит над обеими колонками (body).
             HStack(spacing: 16) {
                 InitialsAvatar(name: shown.name, size: 64)
                 VStack(alignment: .leading, spacing: 4) {
@@ -110,7 +111,9 @@ struct ProfileView: View {
                     Text(shortCode(shown.participantId)).font(Theme.font(16, .bold)).foregroundStyle(Theme.primary)
                 }
             }
+            #if os(iOS)
             .padding(.top, 26)
+            #endif
         }
     }
 
@@ -145,7 +148,7 @@ struct CertificateView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Сертификат № \(cert.serial)")
                             .font(Theme.font(25, .bold)).tracking(-0.8).foregroundStyle(Theme.text)
-                            .padding(.top, 30)
+                            .padding(.top, Theme.pageTop(30))
                         InfoCard(rows: [
                             InfoRow(label: "Участник", value: shortCode(cert.participantId)),
                             InfoRow(label: "Предел", value: Money.format(cert.spendCap)),
@@ -171,7 +174,7 @@ struct CertificateView: View {
                                    tone: valid ? .success : .error)
                             .padding(.top, 24)
                     }
-                    .padding(.horizontal, Theme.screenPadding)
+                    .padding(.horizontal, Theme.pagePadding)
                 } else {
                     NoticeCard(icon: .alert, text: "Сертификат не читается", tone: .error)
                         .padding(Theme.screenPadding)
@@ -179,12 +182,11 @@ struct CertificateView: View {
             }
             Button("К профилю") { dismiss() }
                 .buttonStyle(.action())
-                .frame(maxWidth: 520)
-                .padding(.horizontal, Theme.screenPadding)
+                .actionsFrame()
+                .padding(.horizontal, Theme.pagePadding)
                 .padding(.bottom, 16)
         }
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
+        .pageFrame()
         .background(Color.white)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
@@ -250,7 +252,7 @@ struct TopUpView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     Text("Сумма пополнения").font(Theme.body).foregroundStyle(Theme.secondary)
-                        .padding(.top, 40)
+                        .padding(.top, Theme.pageTop(40))
                     TextField("0 ₽", text: $amountText)
                         .font(Theme.font(54, .bold)).monospacedDigit()
                         .multilineTextAlignment(.center)
@@ -289,7 +291,7 @@ struct TopUpView: View {
                         Text(hint).font(Theme.caption).foregroundStyle(Theme.error).padding(.top, 12)
                     }
                 }
-                .padding(.horizontal, Theme.screenPadding)
+                .padding(.horizontal, Theme.pagePadding)
             }
             .scrollDismissesKeyboard(.interactively)
             Button(action: topUp) {
@@ -304,12 +306,11 @@ struct TopUpView: View {
             }
             .buttonStyle(.action())
             .disabled(busy || amount == nil)
-            .frame(maxWidth: 520)
-            .padding(.horizontal, Theme.screenPadding)
+            .actionsFrame()
+            .padding(.horizontal, Theme.pagePadding)
             .padding(.bottom, 16)
         }
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
+        .pageFrame()
         .background(Color.white)
         .onAppear { focused = true }
     }

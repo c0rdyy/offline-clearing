@@ -193,7 +193,7 @@ struct PayView: View {
                         .frame(maxWidth: 360)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, Theme.screenPadding)
+                .padding(.horizontal, Theme.pagePadding)
             }
             .scrollBounceBehavior(.basedOnSize)
             Button {
@@ -211,7 +211,7 @@ struct PayView: View {
             .buttonStyle(.action())
             .disabled(busy || amount == nil || problem != nil)
             .frame(maxWidth: 520)
-            .padding(.horizontal, Theme.screenPadding)
+            .padding(.horizontal, Theme.pagePadding)
             .padding(.bottom, 16)
         }
         .background(Color.white)

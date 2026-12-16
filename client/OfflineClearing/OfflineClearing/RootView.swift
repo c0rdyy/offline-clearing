@@ -100,11 +100,12 @@ private struct SectionContent: View {
             case .journal:
                 JournalView(profile: current) { profile = $0 }
             case .sync:
-                SyncView(profile: current) { profile = $0 }
+                // Раздел боковой панели Mac: без кнопки «назад», она закрывала бы окно.
+                SyncView(profile: current, showsBack: false) { profile = $0 }
             case .profile:
                 ProfileView(profile: $profile)
             case .service:
-                ServiceView(profile: $profile)
+                ServiceView(profile: $profile, showsBack: false)
             }
         }
     }

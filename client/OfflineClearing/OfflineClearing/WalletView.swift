@@ -118,7 +118,7 @@ struct WalletView: View {
                 recentList
                     .padding(.top, 14)
             }
-            .padding(.horizontal, Theme.screenPadding)
+            .padding(.horizontal, Theme.pagePadding)
             .padding(.bottom, 24)
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -172,11 +172,11 @@ struct WalletView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text("Кошелёк").textStyle(Theme.screenTitle).foregroundStyle(Theme.text)
+                    MacPageTitle(title: "Кошелёк")
                     Spacer()
                     networkLabel
                 }
-                attention.padding(.top, 20)
+                attention.padding(.top, Theme.macTitleGap)
                 HStack(alignment: .top, spacing: 25) {
                     VStack(spacing: 16) {
                         balanceCard
@@ -195,9 +195,9 @@ struct WalletView: View {
                         }
                         .buttonStyle(.action())
                     }
-                    .frame(minWidth: 300, maxWidth: 396)
+                    .frame(minWidth: 300, maxWidth: Theme.macSide)
                 }
-                .padding(.top, 28)
+                .padding(.top, Theme.macTitleGap)
                 if !autoSyncEnabled {
                     AutoSyncSection(profile: profile) { self.profile = $0 }
                         .frame(maxWidth: 470)
@@ -214,10 +214,11 @@ struct WalletView: View {
                 MacJournalTable(items: Array(recent.prefix(5))) { route = .detail($0.index) }
                     .padding(.top, 20)
             }
-            .padding(.horizontal, 44)
-            .padding(.top, 28)
+            .padding(.horizontal, Theme.pagePadding)
+            .padding(.top, Theme.headerTop)
             .padding(.bottom, 32)
-            .frame(maxWidth: 980, alignment: .leading)
+            .frame(maxWidth: Theme.macWidth + 2 * Theme.pagePadding, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -400,7 +401,7 @@ private struct PendingPaymentSheet: View {
                 .buttonStyle(.plain)
                 .padding(.top, 6)
         }
-        .padding(.horizontal, Theme.screenPadding)
+        .padding(.horizontal, Theme.pagePadding)
         .padding(.bottom, 12)
         #if os(macOS)
         .frame(width: 420)

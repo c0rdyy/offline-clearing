@@ -157,14 +157,25 @@ struct CircleIconButton: View {
     }
 }
 
-/// Шапка вложенного экрана: круглая кнопка слева и заголовок по центру (18, Bold).
+/// Шапка вложенного экрана. На iPhone круглая кнопка слева и заголовок по центру (18, Bold).
+/// На Mac та же шапка, что у разделов: кнопка «назад» и заголовок 32 у левого края,
+/// на одном месте на всех экранах. Без onLeading кнопки нет (раздел боковой панели).
 struct NavHeader<Trailing: View>: View {
     var title: String = ""
     var leading: Icon = .back
-    let onLeading: () -> Void
+    let onLeading: (() -> Void)?
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
+        #if os(macOS)
+        HStack(spacing: 0) {
+            MacPageTitle(title: title, leading: leading, onBack: onLeading)
+            Spacer(minLength: 16)
+            trailing()
+        }
+        .padding(.horizontal, Theme.pagePadding)
+        .padding(.top, Theme.headerTop)
+        #else
         ZStack {
             Text(title)
                 .textStyle(Theme.navTitle)
@@ -172,20 +183,70 @@ struct NavHeader<Trailing: View>: View {
                 .lineLimit(1)
                 .padding(.horizontal, 52)
             HStack {
-                CircleIconButton(icon: leading, action: onLeading)
+                if let onLeading {
+                    CircleIconButton(icon: leading, action: onLeading)
+                }
                 Spacer()
                 trailing()
             }
         }
         .frame(height: 40)
-        .padding(.horizontal, Theme.screenPadding)
-        .padding(.top, 8)
+        .padding(.horizontal, Theme.pagePadding)
+        .padding(.top, Theme.headerTop)
+        #endif
     }
 }
 
 extension NavHeader where Trailing == EmptyView {
-    init(title: String = "", leading: Icon = .back, onLeading: @escaping () -> Void) {
+    init(title: String = "", leading: Icon = .back, onLeading: (() -> Void)?) {
         self.init(title: title, leading: leading, onLeading: onLeading) { EmptyView() }
+    }
+}
+
+/// Заголовок экрана на Mac (кадры «06 macOS»): 32 Bold у левого края, перед ним при
+/// необходимости круглая кнопка «назад». Высота 40 у всех экранов, чтобы содержимое
+/// начиналось на одной высоте.
+struct MacPageTitle: View {
+    let title: String
+    var leading: Icon = .back
+    var onBack: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: 16) {
+            if let onBack {
+                CircleIconButton(icon: leading, action: onBack)
+                    .accessibilityLabel(leading == .close ? "Закрыть" : "Назад")
+            }
+            Text(title)
+                .font(Theme.font(32, .bold)).tracking(-1.3)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+        }
+        .frame(height: 40)
+    }
+}
+
+extension View {
+    /// Ширина вложенного экрана. iPhone и iPad: колонка до 640 по центру.
+    /// Mac: левая колонка сетки (441) у левого края, вровень с разделами, и не выше
+    /// панели из кадров: кнопки остаются под содержимым, а не уходят к низу большого окна.
+    func pageFrame() -> some View {
+        #if os(macOS)
+        return frame(maxWidth: Theme.macColumn + 2 * Theme.pagePadding, maxHeight: Theme.macPageHeight,
+                     alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        #else
+        return frame(maxWidth: 640).frame(maxWidth: .infinity)
+        #endif
+    }
+
+    /// Ширина кнопок внизу экрана: до 520 на iPhone и iPad, на всю колонку на Mac.
+    func actionsFrame() -> some View {
+        #if os(macOS)
+        return frame(maxWidth: .infinity)
+        #else
+        return frame(maxWidth: 520)
+        #endif
     }
 }
 
@@ -421,7 +482,7 @@ struct BottomActions<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 12) { content() }
-            .padding(.horizontal, Theme.screenPadding)
+            .padding(.horizontal, Theme.pagePadding)
             .padding(.top, 10)
             .padding(.bottom, 12)
             .background(Color.white)
@@ -481,8 +542,8 @@ struct ResultScreen<Content: View, Actions: View>: View {
                     CircleIconButton(icon: .close, action: onClose)
                     Spacer()
                 }
-                .padding(.horizontal, Theme.screenPadding)
-                .padding(.top, 8)
+                .padding(.horizontal, Theme.pagePadding)
+                .padding(.top, Theme.headerTop)
             }
             ScrollView {
                 VStack(spacing: 0) {
@@ -501,11 +562,11 @@ struct ResultScreen<Content: View, Actions: View>: View {
                     content()
                         .padding(.top, 32)
                 }
-                .padding(.horizontal, Theme.screenPadding)
+                .padding(.horizontal, Theme.pagePadding)
             }
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: 12) { actions() }
-                .padding(.horizontal, Theme.screenPadding)
+                .padding(.horizontal, Theme.pagePadding)
                 .padding(.bottom, 16)
         }
         .background(Color.white)

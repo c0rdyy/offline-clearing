@@ -51,13 +51,12 @@ struct JournalView: View {
     private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Журнал").font(Theme.font(32, .bold)).tracking(-1.3).foregroundStyle(Theme.text)
-                    .padding(.top, 30)
+                MacPageTitle(title: "Журнал").padding(.top, Theme.headerTop)
                 if loaded && items.isEmpty {
                     emptyState.padding(.top, 60)
                 } else {
                     MacJournalTable(items: items) { route = .detail($0.index) }
-                        .padding(.top, 36)
+                        .padding(.top, Theme.macTitleGap)
                     chainLine.padding(.top, 36)
                 }
                 syncErrorLine
@@ -66,8 +65,9 @@ struct JournalView: View {
                     .frame(width: 276)
                     .padding(.top, 24)
             }
-            .padding(.horizontal, 40)
+            .padding(.horizontal, Theme.pagePadding)
             .padding(.bottom, 32)
+            .frame(maxWidth: Theme.macWidth + 2 * Theme.pagePadding, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -107,7 +107,7 @@ struct JournalView: View {
                     chainNotice.padding(.top, 30)
                 }
             }
-            .padding(.horizontal, Theme.screenPadding)
+            .padding(.horizontal, Theme.pagePadding)
             .padding(.bottom, 24)
         }
     }
@@ -295,12 +295,11 @@ struct OperationDetailView: View {
                 } label: { ActionLabel("К журналу", icon: .clock) }
                     .buttonStyle(.action())
             }
-            .frame(maxWidth: 520)
-            .padding(.horizontal, Theme.screenPadding)
+            .actionsFrame()
+            .padding(.horizontal, Theme.pagePadding)
             .padding(.bottom, 16)
         }
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
+        .pageFrame()
         .background(Color.white)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
@@ -336,7 +335,7 @@ struct OperationDetailView: View {
             Text((incoming ? "+" : "−") + Money.format(item.amount))
                 .font(Theme.font(42, .bold)).tracking(-1.7).monospacedDigit()
                 .foregroundStyle(incoming ? Theme.done : Theme.text)
-                .padding(.top, 76)
+                .padding(.top, Theme.pageTop(76))
             Text("\(incoming ? "Плательщик" : "Получатель") · \(item.counterparty)")
                 .font(Theme.font(18)).foregroundStyle(Theme.secondary)
                 .padding(.top, 14)
@@ -355,7 +354,7 @@ struct OperationDetailView: View {
             .padding(.top, 34)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, Theme.screenPadding)
+        .padding(.horizontal, Theme.pagePadding)
     }
 
     /// Этап пути: зеленая галочка и черный заголовок или серые часы.

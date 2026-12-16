@@ -10,6 +10,7 @@ import ClientNetwork
 
 struct ServiceView: View {
     @Binding var profile: ParticipantProfile?
+    var showsBack = true
 
     private enum Route: Hashable { case scan, key, journal, measure, sync }
 
@@ -75,19 +76,23 @@ struct ServiceView: View {
         }
     }
 
+    /// Кнопка «назад»: на Mac «Служебное» — раздел боковой панели, и возвращаться некуда.
+    /// Со входа (регистрация) и из профиля на iPhone экран открывается поверх, там она нужна.
+    private var backAction: (() -> Void)? {
+        guard showsBack else { return nil }
+        return { dismiss() }
+    }
+
     private var content: some View {
         VStack(spacing: 0) {
-            #if os(iOS)
-            NavHeader(title: "Служебное") { dismiss() }
-            #endif
+            NavHeader(title: "Служебное", onLeading: backAction)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     #if os(macOS)
-                    Text("Служебное").font(Theme.font(32, .bold)).tracking(-1.3).foregroundStyle(Theme.text)
-                        .padding(.top, 30)
+                    InfoCard(rows: infoRows).padding(.top, Theme.macTitleGap)
+                    #else
+                    InfoCard(rows: infoRows).padding(.top, 24)
                     #endif
-                    InfoCard(rows: infoRows)
-                    .padding(.top, 24)
                     VStack(spacing: 16) {
                         link("Проверка сканера", icon: .scan, to: .scan)
                         link("Ключ устройства", icon: .lock, to: .key)
@@ -104,19 +109,19 @@ struct ServiceView: View {
                         NoticeCard(icon: .alert, text: resetError, tone: .error).padding(.top, 12)
                     }
                 }
-                .padding(.horizontal, Theme.screenPadding)
+                .padding(.horizontal, Theme.pagePadding)
                 .padding(.bottom, 16)
-                .frame(maxWidth: 640, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if profile != nil {
                 Button("Сбросить регистрацию") { confirmReset = true }
                     .buttonStyle(.action(.danger))
-                    .frame(maxWidth: 520)
-                    .padding(.horizontal, Theme.screenPadding)
+                    .actionsFrame()
+                    .padding(.horizontal, Theme.pagePadding)
                     .padding(.bottom, 16)
             }
         }
+        .pageFrame()
         .background(Color.white)
     }
 

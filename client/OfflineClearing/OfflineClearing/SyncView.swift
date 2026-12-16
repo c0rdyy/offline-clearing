@@ -13,6 +13,9 @@ import ClientNetwork
 
 struct SyncView: View {
     let profile: ParticipantProfile
+    /// Кнопка «назад» в шапке. На Mac синхронизация открывается и из боковой панели:
+    /// там это раздел, и возвращаться некуда.
+    var showsBack = true
     /// Новый сертификат сохранен в профиле: главный экран берет обновленный профиль.
     var onProfileUpdated: (ParticipantProfile) -> Void
 
@@ -31,15 +34,20 @@ struct SyncView: View {
     @State private var showReport = false
     @State private var showSuspended = false
 
+    private var backAction: (() -> Void)? {
+        guard showsBack else { return nil }
+        return { dismiss() }
+    }
+
     private var busy: Bool { AppSyncController.shared.state.running }
 
     var body: some View {
         VStack(spacing: 0) {
-            NavHeader(title: "Синхронизация") { dismiss() }
+            NavHeader(title: "Синхронизация", onLeading: backAction)
             ScrollView {
                 VStack(spacing: 0) {
                     ResultStamp(icon: stampIcon, tone: stampTone)
-                        .padding(.top, 40)
+                        .padding(.top, Theme.pageTop(40))
                     Text(title)
                         .font(Theme.font(28, .bold)).tracking(-1.1)
                         .foregroundStyle(Theme.text)
@@ -64,7 +72,7 @@ struct SyncView: View {
                             .padding(.top, 16)
                     }
                 }
-                .padding(.horizontal, Theme.screenPadding)
+                .padding(.horizontal, Theme.pagePadding)
                 .padding(.bottom, 16)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -75,12 +83,11 @@ struct SyncView: View {
                 }
                 mainButton
             }
-            .frame(maxWidth: 520)
-            .padding(.horizontal, Theme.screenPadding)
+            .actionsFrame()
+            .padding(.horizontal, Theme.pagePadding)
             .padding(.bottom, 16)
         }
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
+        .pageFrame()
         .background(Color.white)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
@@ -269,7 +276,7 @@ struct ClearingReportView: View {
                     .padding(.vertical, 24)
                     .frame(maxWidth: .infinity, minHeight: 172, alignment: .leading)
                     .background { WaveCardBackground() }
-                    .padding(.top, 26)
+                    .padding(.top, Theme.pageTop(26))
                     section("Позиция")
                     InfoCard(rows: [
                         InfoRow(label: "Заплачено", value: Money.format(report.paid)),
@@ -292,17 +299,16 @@ struct ClearingReportView: View {
                             .padding(.top, 24)
                     }
                 }
-                .padding(.horizontal, Theme.screenPadding)
+                .padding(.horizontal, Theme.pagePadding)
                 .padding(.bottom, 16)
             }
             Button { dismiss() } label: { ActionLabel("Готово", icon: .check) }
                 .buttonStyle(.action())
-                .frame(maxWidth: 520)
-                .padding(.horizontal, Theme.screenPadding)
+                .actionsFrame()
+                .padding(.horizontal, Theme.pagePadding)
                 .padding(.bottom, 16)
         }
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
+        .pageFrame()
         .background(Color.white)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
