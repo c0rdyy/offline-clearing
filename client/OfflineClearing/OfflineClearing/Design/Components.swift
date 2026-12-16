@@ -1,6 +1,5 @@
-// Общие компоненты нового дизайна (docs/12_Новый_дизайн.md, шаг 1). Все размеры
-// и цвета из кадров Figma; значки — SF Symbols, ближайшие к значкам макета
-// (файлы значков из Figma в эту сборку не выгружались).
+// Общие компоненты нового дизайна (docs/12_Новый_дизайн.md, шаг 1). Размеры,
+// цвета, значки (Assets/Icons) и узор карточки взяты из экспорта макета Figma.
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
@@ -19,6 +18,8 @@ enum ActionKind {
     case softAccent
     /// Белая с рамкой #E6E9F1: «Сканировать оплату», «Отмена».
     case outline
+    /// Светло-красная (#FEEFEA), красный текст: «Сбросить регистрацию».
+    case danger
 
     var background: Color {
         switch self {
@@ -26,6 +27,7 @@ enum ActionKind {
         case .dark: return Theme.text
         case .soft, .softAccent: return Theme.primarySoft
         case .outline: return .white
+        case .danger: return Theme.errorSoft
         }
     }
 
@@ -35,6 +37,7 @@ enum ActionKind {
         case .soft: return Theme.onPrimarySoft
         case .softAccent: return Theme.primary
         case .outline: return Theme.text
+        case .danger: return Theme.error
         }
     }
 }
@@ -75,7 +78,7 @@ struct ActionButtonStyle: ButtonStyle {
 private struct ActionLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 11) {
-            configuration.icon.font(.system(size: 19, weight: .semibold))
+            configuration.icon
             configuration.title
         }
     }
@@ -85,43 +88,57 @@ extension ButtonStyle where Self == ActionButtonStyle {
     static func action(_ kind: ActionKind = .primary) -> ActionButtonStyle { ActionButtonStyle(kind: kind) }
 }
 
-/// Значки кнопок и строк макета через SF Symbols.
-enum Icon {
-    static let pay = "arrow.up.right"           // «up»: Оплатить, исходящая запись
-    static let receive = "arrow.down.left"      // «down»: Получить, входящая запись
-    static let sign = "faceid"                  // «face»: Подписать, Зарегистрироваться
-    static let scan = "viewfinder"              // «scan»: Сканировать оплату
-    static let qr = "qrcode"                    // «qr»: Показать код
-    static let sync = "arrow.triangle.2.circlepath"
-    static let next = "chevron.right"
-    static let back = "chevron.left"
-    static let close = "xmark"
-    static let shield = "checkmark.shield"
-    static let offline = "wifi.slash"
-    static let online = "wifi"
-    static let wallet = "wallet.bifold"
-    static let journal = "clock"
-    static let profile = "person"
-    static let service = "slider.horizontal.3"
-    static let check = "checkmark"
-    static let alert = "exclamationmark"
-    static let plus = "plus"
-    static let lock = "lock"
+/// Значки макета: 20 линейных значков 24×24 с толщиной линии 1,85
+/// (Assets.xcassets/Icons, режим template, цвет задается foregroundStyle).
+enum Icon: String, CaseIterable {
+    case pay, receive, faceid, scan, qr, sync, chevron, back, close, shield, offline
+    case wallet, clock, profile, service, check, alert, plus, lock, backspace
+
+    var image: Image { Image("icon-" + rawValue) }
+}
+
+/// Значок нужного размера: в макете 16–23 pt в строках и кнопках, 45 pt на штампе.
+struct AppIcon: View {
+    let icon: Icon
+    var size: CGFloat = 21
+
+    var body: some View {
+        icon.image
+            .renderingMode(.template)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Подпись кнопки действия со значком 21 pt.
+struct ActionLabel: View {
+    let title: String
+    let icon: Icon
+
+    init(_ title: String, icon: Icon) {
+        self.title = title
+        self.icon = icon
+    }
+
+    var body: some View {
+        Label { Text(title) } icon: { AppIcon(icon: icon, size: 21) }
+    }
 }
 
 // MARK: - Круглые кнопки и шапка вложенного экрана
 
 /// Круглая кнопка 40 pt на поверхности (#F4F5F9): «Назад», «Закрыть», «Служебное».
 struct CircleIconButton: View {
-    let systemImage: String
+    let icon: Icon
     var tint: Color = Theme.text
     var background: Color = Theme.surface
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .semibold))
+            AppIcon(icon: icon, size: 22)
                 .foregroundStyle(tint)
                 .frame(width: 40, height: 40)
                 .background(background, in: Circle())
@@ -134,7 +151,7 @@ struct CircleIconButton: View {
 /// Шапка вложенного экрана: круглая кнопка слева и заголовок по центру (18, Bold).
 struct NavHeader<Trailing: View>: View {
     var title: String = ""
-    var leading: String = Icon.back
+    var leading: Icon = .back
     let onLeading: () -> Void
     @ViewBuilder var trailing: () -> Trailing
 
@@ -146,7 +163,7 @@ struct NavHeader<Trailing: View>: View {
                 .lineLimit(1)
                 .padding(.horizontal, 52)
             HStack {
-                CircleIconButton(systemImage: leading, action: onLeading)
+                CircleIconButton(icon: leading, action: onLeading)
                 Spacer()
                 trailing()
             }
@@ -158,7 +175,7 @@ struct NavHeader<Trailing: View>: View {
 }
 
 extension NavHeader where Trailing == EmptyView {
-    init(title: String = "", leading: String = Icon.back, onLeading: @escaping () -> Void) {
+    init(title: String = "", leading: Icon = .back, onLeading: @escaping () -> Void) {
         self.init(title: title, leading: leading, onLeading: onLeading) { EmptyView() }
     }
 }
@@ -282,8 +299,7 @@ struct DirectionIcon: View {
     let incoming: Bool
 
     var body: some View {
-        Image(systemName: incoming ? Icon.receive : Icon.pay)
-            .font(.system(size: 17, weight: .semibold))
+        AppIcon(icon: incoming ? .receive : .pay, size: 20)
             .foregroundStyle(incoming ? Theme.done : Theme.text)
             .frame(width: 40, height: 40)
             .background(incoming ? Theme.doneSoft : Theme.surface, in: Circle())
@@ -331,15 +347,13 @@ struct JournalRowView: View {
 struct NoticeCard: View {
     enum Tone { case neutral, success, error }
 
-    let systemImage: String
+    let icon: Icon
     let text: String
     var tone: Tone = .neutral
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.system(size: 19, weight: .medium))
-                .frame(width: 22)
+            AppIcon(icon: icon, size: 22)
             Text(text)
                 .font(Theme.footnote).tracking(-0.31)
                 .fixedSize(horizontal: false, vertical: true)
@@ -376,12 +390,11 @@ struct NoticeCard: View {
 struct ResultStamp: View {
     enum Tone { case success, error, neutral }
 
-    let systemImage: String
+    let icon: Icon
     var tone: Tone = .success
 
     var body: some View {
-        Image(systemName: systemImage)
-            .font(.system(size: 38, weight: .semibold))
+        AppIcon(icon: icon, size: 45)
             .foregroundStyle(foreground)
             .frame(width: 91, height: 91)
             .background(background, in: Circle())
@@ -418,7 +431,7 @@ struct ResultScreen<Content: View, Actions: View>: View {
         VStack(spacing: 0) {
             if let onClose {
                 HStack {
-                    CircleIconButton(systemImage: Icon.close, action: onClose)
+                    CircleIconButton(icon: .close, action: onClose)
                     Spacer()
                 }
                 .padding(.horizontal, Theme.screenPadding)
@@ -462,7 +475,7 @@ extension ResultScreen where Content == EmptyView {
 
 // MARK: - Карточка остатка
 
-/// Синяя карточка «Доступно без сети» с волнистым узором справа (353×195, радиус 24).
+/// Синяя карточка «Доступно без сети» с узором из макета (353×195, радиус 24).
 struct BalanceCard: View {
     let available: String
     let caption: String
@@ -476,11 +489,12 @@ struct BalanceCard: View {
                 .textStyle(Theme.amountHero)
                 .lineLimit(1).minimumScaleFactor(0.6)
                 .padding(.top, 6)
-            Text(caption).font(Theme.font(15)).tracking(-0.33).opacity(0.9)
+            Text(caption).font(Theme.font(15)).tracking(-0.33)
             Spacer(minLength: 16)
-            Label(validUntil, systemImage: expired ? "exclamationmark.shield" : Icon.shield)
-                .font(Theme.captionBold).tracking(-0.29)
-                .labelStyle(SmallIconLabelStyle())
+            HStack(spacing: 7) {
+                AppIcon(icon: expired ? .alert : .shield, size: 17)
+                Text(validUntil).font(Theme.captionBold).tracking(-0.29)
+            }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 21)
@@ -490,42 +504,12 @@ struct BalanceCard: View {
         .background {
             ZStack {
                 expired ? Theme.secondary : Theme.primary
-                WavePattern().stroke(.white.opacity(0.35), lineWidth: 0.6)
+                if !expired {
+                    Image("BalanceWave").resizable().scaledToFill()
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: Theme.balanceRadius))
         }
-    }
-}
-
-private struct SmallIconLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 7) {
-            configuration.icon.font(.system(size: 14, weight: .semibold))
-            configuration.title
-        }
-    }
-}
-
-/// Узор из тонких волн в правой части карточки. Нарисован кодом по виду
-/// узора «wavebank353» из макета; это приближение, а не сам вектор из Figma.
-struct WavePattern: Shape {
-    var lines = 28
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let startX = rect.minX + rect.width * 0.38
-        for i in 0..<lines {
-            let t = CGFloat(i) / CGFloat(lines - 1)
-            let baseY = rect.maxY + rect.height * 0.15 - t * rect.height * 0.9
-            let amplitude = rect.height * (0.18 + 0.22 * t)
-            path.move(to: CGPoint(x: startX, y: rect.maxY + 4))
-            path.addCurve(
-                to: CGPoint(x: rect.maxX + 10, y: baseY - amplitude * 0.6),
-                control1: CGPoint(x: startX + rect.width * 0.22, y: baseY - amplitude * (1.6 - t)),
-                control2: CGPoint(x: startX + rect.width * 0.38, y: baseY + amplitude * (0.9 + t))
-            )
-        }
-        return path
     }
 }
 
@@ -552,12 +536,12 @@ struct DesignSystemPreview: View {
 
                 BalanceCard(available: "7 500 ₽", caption: "из 10 000 ₽", validUntil: "До 23 дек., 09:00")
                 HStack(spacing: 11) {
-                    Button {} label: { Label("Оплатить", systemImage: Icon.pay) }.buttonStyle(.action(.dark))
-                    Button {} label: { Label("Получить", systemImage: Icon.receive) }.buttonStyle(.action(.soft))
+                    Button {} label: { ActionLabel("Оплатить", icon: .pay) }.buttonStyle(.action(.dark))
+                    Button {} label: { ActionLabel("Получить", icon: .receive) }.buttonStyle(.action(.soft))
                 }
-                Button {} label: { Label("Подписать", systemImage: Icon.sign) }.buttonStyle(.action())
-                Button {} label: { Label("Сканировать оплату", systemImage: Icon.scan) }.buttonStyle(.action(.outline))
-                Button {} label: { Label("Показать код", systemImage: Icon.qr) }.buttonStyle(.action())
+                Button {} label: { ActionLabel("Подписать", icon: .faceid) }.buttonStyle(.action())
+                Button {} label: { ActionLabel("Сканировать оплату", icon: .scan) }.buttonStyle(.action(.outline))
+                Button {} label: { ActionLabel("Показать код", icon: .qr) }.buttonStyle(.action())
 
                 VStack(spacing: 0) {
                     JournalRowView(title: "Оплата B7D2", subtitle: "09:42  ·  № 3", amount: -120_000,
@@ -569,7 +553,7 @@ struct DesignSystemPreview: View {
                     JournalRowView(title: "От 83A9", subtitle: "19:20  ·  № 9", amount: 65_000,
                                    incoming: true, status: .cleared)
                 }
-                NoticeCard(systemImage: Icon.shield, text: "Целостность журнала проверена.\nВсе 5 записей связаны.",
+                NoticeCard(icon: .shield, text: "Целостность журнала проверена.\nВсе 5 записей связаны.",
                            tone: .success)
                 InfoCard(rows: [
                     InfoRow(label: "Плательщик", value: "A013"),
@@ -577,9 +561,9 @@ struct DesignSystemPreview: View {
                     InfoRow(label: "Открытый ключ", value: "Подробнее  ›", action: {}),
                 ])
                 HStack(spacing: 16) {
-                    ResultStamp(systemImage: Icon.check, tone: .success)
-                    ResultStamp(systemImage: Icon.alert, tone: .error)
-                    ResultStamp(systemImage: Icon.journal, tone: .neutral)
+                    ResultStamp(icon: .check, tone: .success)
+                    ResultStamp(icon: .alert, tone: .error)
+                    ResultStamp(icon: .clock, tone: .neutral)
                 }
             }
             .padding(Theme.screenPadding)
@@ -600,7 +584,7 @@ struct DesignSystemPreview: View {
 #Preview("Компоненты") { DesignSystemPreview() }
 
 #Preview("Экран результата") {
-    ResultScreen(stamp: ResultStamp(systemImage: Icon.check), title: "Платёж принят",
+    ResultScreen(stamp: ResultStamp(icon: .check), title: "Платёж принят",
                  message: "Запись сохранена на устройстве.\nДеньги поступят после клиринга.",
                  onClose: {}) {
         VStack(spacing: 20) {

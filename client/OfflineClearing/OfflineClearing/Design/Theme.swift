@@ -35,9 +35,8 @@ enum Theme {
     static let doneSoft = Color(hex: 0xE1F7ED)
     /// Светлый «В очереди» #FFF1D8: капсула «На устройстве».
     static let queuedSoft = Color(hex: 0xFFF1D8)
-    /// Светлый «Ошибка». В прочитанных кадрах его значения нет; подобран
-    /// как светлый оттенок #AF3527 по образцу двух других светлых цветов.
-    static let errorSoft = Color(hex: 0xFBE8E5)
+    /// Светлый «Ошибка» #FEEFEA: штамп ошибки и кнопка «Сбросить регистрацию».
+    static let errorSoft = Color(hex: 0xFEEFEA)
     /// Линии и рамки #E6E9F1.
     static let line = Color(hex: 0xE6E9F1)
 
