@@ -8,7 +8,7 @@ struct OfflineClearingApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
                 .task {
                     AppNotifications.shared.start()
                     AppSyncController.shared.start()
@@ -31,7 +31,9 @@ struct OfflineClearingApp: App {
         }
         #endif
         #if os(macOS)
-        .defaultSize(width: 480, height: 640)
+        // Окно из макета 1240×820 (кадры «06 macOS»); меньше 900×640 не сжимается.
+        .defaultSize(width: 1240, height: 820)
+        .windowResizability(.contentMinSize)
         #endif
     }
 }

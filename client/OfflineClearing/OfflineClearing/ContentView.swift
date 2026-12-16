@@ -7,6 +7,9 @@
 // (этап E8); ручная синхронизация — в журнале и профиле. Сверху любого экрана —
 // баннер «Платеж исполнен», если клиринг прошел, пока приложение открыто (этап E10).
 // Проверки этапов C1–C6 — в «Служебном».
+// Шаг 2 нового дизайна (docs/12): экран стал вкладкой «Кошелёк» внутри RootView;
+// стек навигации, баннер исполнения и профиль — в RootView, «Журнал» и «Профиль» —
+// вкладки. Новый вид главного экрана — шаг 3.
 import SwiftUI
 import Combine
 import ClearingProtocol
@@ -14,9 +17,7 @@ import ClientJournal
 import ClientNetwork
 
 struct ContentView: View {
-    @State private var profile: ParticipantProfile? = AppProfile.load()
-    /// Сообщение проверки после установки (прежняя регистрация удалена).
-    @State private var installNotice: String? = AppProfile.takeInstallNotice()
+    @Binding var profile: ParticipantProfile?
     @Environment(\.scenePhase) private var scenePhase
     @State private var summary: AccountSummary?
     @State private var summaryError = ""
@@ -29,20 +30,21 @@ struct ContentView: View {
     @State private var checkedPending = false
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let profile {
-                    attentionSection
-                    summarySection(profile)
-                    if !autoSyncEnabled {
-                        AutoSyncSection(profile: profile) { updated in
-                            self.profile = updated
-                        }
+        List {
+            if let profile {
+                attentionSection
+                summarySection(profile)
+                if !autoSyncEnabled {
+                    AutoSyncSection(profile: profile) { updated in
+                        self.profile = updated
                     }
-                    actions(profile)
-                } else {
-                    RegistrationSection(profile: $profile)
                 }
+                actions(profile)
+            } else {
+                RegistrationSection(profile: $profile)
+            }
+            // На Mac «Служебное» — в боковой панели; на iPhone до шага 9 — здесь.
+            if profileMissingOrPhone {
                 Section {
                     NavigationLink {
                         ServiceView(profile: $profile)
@@ -51,46 +53,33 @@ struct ContentView: View {
                     }
                 }
             }
-            .navigationTitle(profile?.name ?? "Взаиморасчеты")
-            .navigationDestination(isPresented: $showPay) {
-                if let profile { PayView(profile: profile) }
-            }
-            .alert("Регистрация", isPresented: Binding(get: { installNotice != nil },
-                                                               set: { if !$0 { installNotice = nil } })) {
-                Button("Понятно", role: .cancel) {}
-            } message: {
-                Text(installNotice ?? "")
-            }
-            .alert("Незавершенная оплата", isPresented: $askPending, presenting: pending) { _ in
-                Button("Показать код") { showPay = true }
-                Button("Позже", role: .cancel) {}
-            } message: { payment in
-                Text("\(Money.format(payment.transaction.amount)) получателю "
-                     + "\(payment.payeeName ?? payment.payeeShortCode) подписано, но не завершено. "
-                     + "Показать тот же QR-код получателю?")
-            }
-            .refreshable { reload() }
         }
-        .overlay(alignment: .top) { NoticeBanner() }
+        .navigationTitle(profile?.name ?? "Взаиморасчеты")
+        .navigationDestination(isPresented: $showPay) {
+            if let profile { PayView(profile: profile) }
+        }
+        .alert("Незавершенная оплата", isPresented: $askPending, presenting: pending) { _ in
+            Button("Показать код") { showPay = true }
+            Button("Позже", role: .cancel) {}
+        } message: { payment in
+            Text("\(Money.format(payment.transaction.amount)) получателю "
+                 + "\(payment.payeeName ?? payment.payeeShortCode) подписано, но не завершено. "
+                 + "Показать тот же QR-код получателю?")
+        }
+        .refreshable { reload() }
         .onAppear {
             reload()
             checkPending()
         }
         .onChange(of: profile) { reload() }
         // Приложение могло запуститься в фоне на заблокированном iPhone (этап E9): тогда
-        // профиль и журнал не читались. После разблокировки прочитать их заново.
+        // журнал не читался. После разблокировки прочитать его заново (профиль — в RootView).
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            if installNotice == nil { installNotice = AppProfile.takeInstallNotice() }
-            let fresh = AppProfile.load()
-            if fresh != profile { profile = fresh } else { reload() }
+            if phase == .active { reload() }
         }
         // На macOS при возврате с экрана оплаты onAppear не вызывается снова:
         // сводку пересчитываем по уведомлению об изменении журнала.
-        // Автосинхронизация тоже сообщает об изменении журнала: новый сертификат лежит в профиле.
         .onReceive(NotificationCenter.default.publisher(for: .journalChanged)) { _ in
-            let fresh = AppProfile.load()
-            if fresh != profile { profile = fresh }
             reload()
         }
     }
@@ -188,19 +177,15 @@ struct ContentView: View {
             } label: {
                 Label("Получить", systemImage: "qrcode")
             }
-            NavigationLink {
-                JournalView(profile: profile)
-            } label: {
-                Label("Журнал", systemImage: "list.bullet.rectangle")
-            }
-            NavigationLink {
-                ProfileView(profile: profile) { updated in
-                    self.profile = updated
-                }
-            } label: {
-                Label("Профиль", systemImage: "person.crop.circle")
-            }
         }
+    }
+
+    private var profileMissingOrPhone: Bool {
+        #if os(macOS)
+        return profile == nil
+        #else
+        return true
+        #endif
     }
 
     // MARK: Данные
@@ -242,32 +227,7 @@ struct ContentView: View {
 }
 
 #Preview {
-    ContentView()
-}
-
-/// Уведомление об исполнении, пока приложение на экране (этап E10). Скрывается само через
-/// несколько секунд или по нажатию.
-private struct NoticeBanner: View {
-    var body: some View {
-        if let notice = AppNotifications.shared.banner {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(.green)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(notice.title).font(.headline)
-                    Text(notice.body).font(.subheadline).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-            .shadow(radius: 6, y: 2)
-            .padding(.horizontal)
-            .padding(.top, 4)
-            .transition(.move(edge: .top).combined(with: .opacity))
-            .onTapGesture { AppNotifications.shared.dismissBanner() }
-            .accessibilityElement(children: .combine)
-        }
+    NavigationStack {
+        ContentView(profile: .constant(AppProfile.load()))
     }
 }

@@ -37,6 +37,8 @@ enum Theme {
     static let queuedSoft = Color(hex: 0xFFF1D8)
     /// Светлый «Ошибка» #FEEFEA: штамп ошибки и кнопка «Сбросить регистрацию».
     static let errorSoft = Color(hex: 0xFEEFEA)
+    /// Выбранный пункт боковой панели Mac #E1E5FF.
+    static let sidebarSelection = Color(hex: 0xE1E5FF)
     /// Линии и рамки #E6E9F1.
     static let line = Color(hex: 0xE6E9F1)
 
