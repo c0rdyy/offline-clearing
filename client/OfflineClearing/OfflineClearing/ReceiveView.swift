@@ -1,6 +1,8 @@
-// Экран «Получить» (docs/05_Клиент.md, раздел 2; этап C5): QR-код получателя
-// с идентификатором и именем и крупно короткий код из 4 символов для сверки.
-// «Сканировать оплату» открывает прием платежа (AcceptView, этап C8).
+// Экран «Получить» (docs/05_Клиент.md, раздел 2; этап C5; новый дизайн — кадр
+// «Получение · receive»): синий экран с именем, крупным коротким кодом и QR-кодом
+// получателя. «Сканировать оплату» открывает прием платежа (AcceptView, этап C8).
+// Код строится и читается обратно с картинки: если в нем не те данные, под кодом
+// появляется предупреждение.
 import SwiftUI
 import ClearingProtocol
 import ClientNetwork
@@ -9,61 +11,55 @@ import ClientQR
 struct ReceiveView: View {
     let profile: ParticipantProfile
 
+    @Environment(\.dismiss) private var dismiss
     @State private var image: CGImage?
-    @State private var check = ""
-    @State private var checkPassed = false
+    @State private var problem = ""
+    @State private var scanning = false
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                Text(profile.name)
-                    .font(.title2.bold())
-                    .multilineTextAlignment(.center)
-
-                if let image {
-                    Image(decorative: image, scale: 1)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 320, maxHeight: 320)
-                        .padding(20)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 16))
-                        .accessibilityLabel("QR-код получателя \(profile.name)")
-                } else {
-                    Text("Не удалось построить QR-код").foregroundStyle(.red)
-                }
-
-                VStack(spacing: 4) {
-                    Text(shortCode(profile.participantId))
-                        .font(.system(size: 64, weight: .bold, design: .monospaced))
-                        .accessibilityLabel("Короткий код \(shortCode(profile.participantId).map(String.init).joined(separator: " "))")
-                    Text("Плательщик сверяет имя и этот код со своим экраном")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-
-                NavigationLink {
-                    AcceptView(profile: profile)
-                } label: {
-                    Label("Сканировать оплату", systemImage: "qrcode.viewfinder")
-                        .frame(maxWidth: 320)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-
-                if !check.isEmpty {
-                    Label(check, systemImage: checkPassed ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                        .font(.caption)
-                        .foregroundStyle(checkPassed ? Color.green : Color.red)
-                        .multilineTextAlignment(.leading)
-                        .textSelection(.enabled)
-                }
+        BlueCodeScreen(title: "Получить", onClose: { dismiss() }) {
+            Text(profile.name)
+                .font(Theme.font(22, .bold)).tracking(-0.5)
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding(.top, 70)
+            Text(spacedCode(shortCode(profile.participantId)))
+                .font(Theme.font(45, .bold)).monospacedDigit()
+                .foregroundStyle(.white)
+                .padding(.top, 14)
+                .accessibilityLabel("Короткий код \(spacedCode(shortCode(profile.participantId)))")
+            QRPlate(image: image, label: "QR-код получателя \(profile.name)")
+                .padding(.top, 26)
+            Text("Покажите код плательщику")
+                .font(Theme.font(19, .bold)).tracking(-0.4)
+                .foregroundStyle(.white)
+                .padding(.top, 40)
+            Text("Затем отсканируйте QR-код оплаты\nна его устройстве.")
+                .font(Theme.row).tracking(-0.33)
+                .foregroundStyle(Color(hex: 0xE5E8FF))
+                .multilineTextAlignment(.center)
+                .lineSpacing(3)
+                .padding(.top, 12)
+            if !problem.isEmpty {
+                Text(problem)
+                    .font(Theme.caption)
+                    .foregroundStyle(.white)
+                    .padding(10)
+                    .background(Theme.error, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.top, 12)
             }
-            .padding()
-            .frame(maxWidth: .infinity)
+            Spacer(minLength: 16)
+        } actions: {
+            Button { scanning = true } label: { ActionLabel("Сканировать оплату", icon: .scan) }
+                .buttonStyle(.action(.light))
         }
-        .navigationTitle("Получить")
+        .navigationDestination(isPresented: $scanning) {
+            AcceptView(profile: profile) {
+                // «Готово» на экране результата возвращает в кошелёк.
+                scanning = false
+                dismiss()
+            }
+        }
         .onAppear(perform: build)
     }
 
@@ -74,24 +70,18 @@ struct ReceiveView: View {
             let text = try QRContent.payee(id: profile.participantId, name: profile.name)
             image = QRImage.make(text, correction: .medium)
             guard let image, let read = QRImage.read(image).first else {
-                show("Код не читается с картинки", passed: false)
+                problem = "Код не читается с картинки"
                 return
             }
             guard case let .payee(code) = try QRContent.parse(read),
                   code.payeeId == profile.participantId, code.name == profile.name else {
-                show("В коде не те данные", passed: false)
+                problem = "В коде не те данные"
                 return
             }
-            show("Код читается: \(code.name), \(code.shortCode), \(code.payeeId.uuidString.lowercased()), "
-                 + "\(read.count) символов", passed: true)
+            problem = ""
         } catch {
-            show("\(error)", passed: false)
+            problem = "\(error)"
         }
-    }
-
-    private func show(_ text: String, passed: Bool) {
-        check = text
-        checkPassed = passed
     }
 }
 
