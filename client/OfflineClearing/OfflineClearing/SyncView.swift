@@ -1,7 +1,9 @@
 // Экран «Синхронизация» (docs/05_Клиент.md, раздел 2; US-6; этап C10): ход передачи
 // журнала, квитанция узла, новый сертификат, отчет о последнем клиринге.
-// Нужна сеть и узел; одна подпись запроса — одно подтверждение Face ID / Touch ID
-// на каждый пакет до 500 записей.
+// Открывается из профиля (В7, этап E8): обычно журнал уходит сам, здесь — ручная
+// синхронизация и подробности. Запросы подписывает ключ синхронизации без
+// подтверждения (этап E6); если его нет, ключ платежей, как в MVP: одно
+// подтверждение Face ID / Touch ID на каждый пакет до 500 записей.
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
@@ -12,11 +14,12 @@ struct SyncView: View {
     /// Новый сертификат сохранен в профиле: главный экран берет обновленный профиль.
     var onProfileUpdated: (ParticipantProfile) -> Void
 
-    @State private var busy = false
     @State private var outcome: SyncOutcome?
     @State private var error = ""
     @State private var unsynced = 0
     @State private var state = SyncState()
+
+    private var busy: Bool { AppSyncController.shared.state.running }
 
     var body: some View {
         List {
@@ -48,8 +51,9 @@ struct SyncView: View {
                 }
             }
 
-            if let outcome {
-                resultSection(outcome)
+            // Результат ручной синхронизации или последней автоматической в этом запуске.
+            if let shown = outcome ?? AppSyncController.shared.lastOutcome {
+                resultSection(shown)
             }
 
             if let report = state.lastReport {
@@ -58,6 +62,7 @@ struct SyncView: View {
         }
         .navigationTitle("Синхронизация")
         .onAppear(perform: refresh)
+        .onReceive(NotificationCenter.default.publisher(for: .journalChanged)) { _ in refresh() }
     }
 
     // MARK: Разделы
@@ -115,27 +120,22 @@ struct SyncView: View {
     @MainActor
     private func run() async {
         guard !busy else { return }
-        busy = true
         error = ""
-        defer {
-            busy = false
-            refresh()
-        }
-        do {
-            guard let key = try AppKeys.manager.load() else {
-                error = "Ключ устройства не найден"
-                return
-            }
-            let synchronizer = Synchronizer(transport: NodeClient(baseURL: profile.nodeURL),
-                                            journal: try AppJournal.journal(), profiles: AppProfile.store,
-                                            state: AppJournal.syncState)
-            let result = try await synchronizer.run(profile: AppProfile.load() ?? profile, signer: key,
-                                                    now: AppJournal.now)
+        defer { refresh() }
+        switch await AppSyncController.shared.manual() {
+        case let .synced(result)?:
             outcome = result
             if let updated = AppProfile.load() { onProfileUpdated(updated) }
-            AppJournal.notifyChanged()
-        } catch {
-            self.error = "\(error)"
+        case let .networkError(message, _)?:
+            error = message
+        case let .attention(message)?:
+            error = message
+            if let updated = AppProfile.load() { onProfileUpdated(updated) }
+        case .queued?:
+            // Автосинхронизация уже идет; ручная пройдет сразу после нее.
+            error = ""
+        case .skipped?, nil:
+            error = "Устройство не зарегистрировано"
         }
     }
 

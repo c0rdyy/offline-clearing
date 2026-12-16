@@ -55,7 +55,11 @@ struct AcceptView: View {
             updateTotal()
             if outcome == nil { scanner.start() }
         }
-        .onDisappear { scanner.stop() }
+        .onDisappear {
+            scanner.stop()
+            // Принятые платежи уходят на узел без нажатия «Синхронизировать» (этап E8).
+            AppSyncController.shared.entriesChanged()
+        }
         .onChange(of: scanner.text) { _, text in
             if let text { accept(text) }
         }

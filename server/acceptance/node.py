@@ -183,17 +183,46 @@ class Device:
     receiver: ReceiverJournal = field(default_factory=ReceiverJournal)
     synced_up_to: int = -1
     known_clearing_run_id: int | None = None
+    sync_key: object | None = None  # ключ синхронизации без Face ID (docs/10, раздел 2)
 
-    def signed_post(self, path: str, payload: dict, *, tamper=None) -> Response:
+    def signed_post(self, path: str, payload: dict, *, tamper=None, key=None, key_kind: str | None = None,
+                    prove_sync_key=None) -> Response:
+        """Подписанный запрос: по умолчанию ключом платежей, как в MVP.
+
+        key и key_kind — подписать другим ключом и поставить заголовок X-Key;
+        prove_sync_key — подписать ту же строку ключом синхронизации (X-Sync-Signature).
+        """
         challenge = self.node.post_json("/api/v1/challenges").json()
         body = json.dumps(payload).encode()
         nonce = base64.b64decode(challenge["nonce"])
-        signature = crypto.sign(self.key, nonce + crypto.sha256(body))
+        message = nonce + crypto.sha256(body)
+        signature = crypto.sign(key or self.key, message)
         if tamper:
             body = tamper(body)
         headers = {"X-Challenge-Id": challenge["challenge_id"], "X-Signature": b64(signature),
                    "Content-Type": "application/json"}
+        if key_kind:
+            headers["X-Key"] = key_kind
+        if prove_sync_key is not None:
+            headers["X-Sync-Signature"] = b64(crypto.sign(prove_sync_key, message))
         return self.node.request("POST", path, body, headers)
+
+    def enable_sync_key(self, sync_key=None) -> Response:
+        """Привязать ключ синхронизации: подпись ключом платежей и X-Sync-Signature."""
+        sync_key = sync_key or crypto.generate_private_key()
+        resp = self.signed_post("/api/v1/participants/sync-key", {
+            "participant_id": str(self.participant_id),
+            "sync_public_key": b64(crypto.public_key_bytes(sync_key))}, prove_sync_key=sync_key)
+        if resp.status == 200:
+            self.sync_key = sync_key
+        return resp
+
+    def top_up(self, amount: int, *, key=None, key_kind: str | None = None) -> Response:
+        resp = self.signed_post("/api/v1/reserve/top-up", {"participant_id": str(self.participant_id), "amount": amount},
+                                key=key, key_kind=key_kind)
+        if resp.status == 200:
+            self._take_cert(resp.json()["certificate"])
+        return resp
 
     def _take_cert(self, info: dict) -> None:
         self.cert = Certificate.from_bytes(base64.b64decode(info["certificate"]))

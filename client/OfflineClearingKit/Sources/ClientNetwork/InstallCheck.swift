@@ -17,7 +17,7 @@ public enum InstallCheck {
     public static let stateKeys = ["payer-state", "sync-state"]
 
     /// Выполнить при запуске до загрузки профиля. Возвращает true, если профиль
-    /// и ключ прежней установки удалены.
+    /// и ключи прежней установки (ключ платежей и ключ синхронизации) удалены.
     ///
     /// Установка считается новой, если нет ни метки, ни состояния плательщика или
     /// синхронизации, а журнал пуст. Так обновление прежней версии приложения
@@ -29,8 +29,7 @@ public enum InstallCheck {
         let existingInstall = !journalIsEmpty || stateKeys.contains { defaults.object(forKey: $0) != nil }
         var removed = false
         if !existingInstall, try profiles.load() != nil {
-            try profiles.delete()
-            try keys.delete()
+            try deleteRegistration(profiles: profiles, keys: keys)
             removed = true
         }
         defaults.set(true, forKey: markerKey)

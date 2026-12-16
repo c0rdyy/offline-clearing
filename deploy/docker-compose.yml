@@ -1,4 +1,4 @@
-# Узел синхронизации и клиринга.
+# Узел синхронизации и клиринга: postgres, migrate, api, scheduler, nginx.
 #   cd deploy && ./gen-secrets.sh && docker compose up --build -d
 #   docker compose exec api python -m app.cli create-admin admin
 #   docker compose exec api python -m app.seed          (тестовые данные)
@@ -41,10 +41,24 @@ services:
   api:
     <<: *api-image
     environment:
-      DB_USER: clearing_app                          # минимальные права: без DELETE и изменения схемы
+      DB_USER: clearing_app                          # минимальные права: DELETE только в challenges, без изменения схемы
       COOKIE_SECURE: "1"
+      NODE_TZ: &node-tz Europe/Moscow                # часовой пояс расписания клиринга
     secrets: [db_password, node_key.pem, jwt_secret]
     expose: ["8000"]                                 # наружу только через nginx
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  # Клиринг по расписанию и очистка вызовов (docs/10, п. 4.1). Ровно один экземпляр;
+  # расписание задается в /admin/settings, по умолчанию выключено.
+  scheduler:
+    <<: *api-image
+    command: ["python", "-m", "app.scheduler"]
+    environment:
+      DB_USER: clearing_app
+      NODE_TZ: *node-tz
+    secrets: [db_password]
     depends_on:
       migrate: { condition: service_completed_successfully }
     restart: unless-stopped
