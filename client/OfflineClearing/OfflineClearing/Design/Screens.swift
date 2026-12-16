@@ -176,15 +176,21 @@ private struct ScanBeam: View {
 /// Синий фон #3040DF с волнами сверху и снизу.
 struct BlueWaves: View {
     var body: some View {
-        ZStack {
-            Theme.primary
-            VStack(spacing: 0) {
-                Image("BlueWaveTop").resizable().scaledToFill().frame(height: 197).clipped()
-                Spacer(minLength: 0)
-                Image("BlueWaveBottom").resizable().scaledToFill().frame(height: 347).clipped()
+        // Волны лежат поверх цвета и не меняют размер фона; ширина волны — по ширине экрана.
+        Theme.primary
+            .overlay {
+                GeometryReader { geo in
+                    VStack(spacing: 0) {
+                        Image("BlueWaveTop").resizable().scaledToFill()
+                            .frame(width: geo.size.width, height: 197).clipped()
+                        Spacer(minLength: 0)
+                        Image("BlueWaveBottom").resizable().scaledToFill()
+                            .frame(width: geo.size.width, height: 347).clipped()
+                    }
+                }
             }
-        }
-        .accessibilityHidden(true)
+            .clipped()
+            .accessibilityHidden(true)
     }
 }
 

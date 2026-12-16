@@ -33,6 +33,8 @@ struct OfflineClearingApp: App {
         #if os(macOS)
         // Окно из макета 1240×820 (кадры «06 macOS»); меньше 900×640 не сжимается.
         .defaultSize(width: 1240, height: 820)
+        // Без строки заголовка: кнопки окна лежат над боковой панелью, как в макете.
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         #endif
     }

@@ -185,23 +185,34 @@ struct PhoneTabBar: View {
 // MARK: - Mac
 
 #if os(macOS)
-/// Окно Mac: боковая панель и раздел справа. Колонка «Сведения» справа от раздела
-/// появится на шаге 11.
+/// Окно Mac: боковая панель и раздел справа. Раздел живет в своем стеке навигации;
+/// выбор пункта в боковой панели (и повторный выбор того же пункта) открывает раздел
+/// с корневого экрана. Системная панель окна скрыта: «назад» — круглая кнопка экранов.
 private struct MacShell: View {
     @Binding var profile: ParticipantProfile?
     @Binding var section: AppSection
+    /// Меняется при каждом нажатии в боковой панели: стек раздела создается заново.
+    @State private var visit = 0
 
     var body: some View {
-        NavigationSplitView {
-            MacSidebar(profile: profile, selection: $section)
-                .navigationSplitViewColumnWidth(254)
-                .toolbar(removing: .sidebarToggle)
-        } detail: {
-            NavigationStack {
-                SectionContent(section: section, profile: $profile) { section = $0 }
+        HStack(spacing: 0) {
+            MacSidebar(profile: profile, selection: section) { item in
+                section = item
+                visit += 1
             }
-            .id(section)
+            .frame(width: 254)
+            Divider().overlay(Theme.line)
+            NavigationStack {
+                SectionContent(section: section, profile: $profile) { item in
+                    section = item
+                    visit += 1
+                }
+            }
+            .id("\(section.rawValue)-\(visit)")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white)
         }
+        .toolbar(.hidden, for: .windowToolbar)
         .frame(minWidth: 900, minHeight: 640)
     }
 }
@@ -210,22 +221,20 @@ private struct MacShell: View {
 /// пункты 48 pt со значками 20 pt; выбранный — на #E1E5FF синим полужирным.
 private struct MacSidebar: View {
     let profile: ParticipantProfile?
-    @Binding var selection: AppSection
+    let selection: AppSection
+    let onSelect: (AppSection) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let profile {
                 HStack(spacing: 14) {
                     InitialsAvatar(name: profile.name)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(profile.name).font(Theme.font(17, .bold)).tracking(-0.37)
-                            .foregroundStyle(Theme.text).lineLimit(1)
-                        Text(shortCode(profile.participantId)).font(Theme.footnote)
-                            .foregroundStyle(Theme.secondary)
-                    }
+                    // Короткий код нужен только при оплате и получении; здесь — одно имя.
+                    Text(profile.name).font(Theme.font(17, .bold)).tracking(-0.37)
+                        .foregroundStyle(Theme.text).lineLimit(1)
                 }
                 .padding(.horizontal, 26)
-                .padding(.top, 16)
+                .padding(.top, 52)
                 .padding(.bottom, 30)
             }
             VStack(spacing: 9) {
@@ -243,7 +252,7 @@ private struct MacSidebar: View {
     private func row(_ item: AppSection) -> some View {
         let selected = item == selection
         return Button {
-            selection = item
+            onSelect(item)
         } label: {
             HStack(spacing: 14) {
                 AppIcon(icon: item.icon, size: 20)

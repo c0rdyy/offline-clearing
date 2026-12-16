@@ -549,13 +549,19 @@ struct BalanceCard: View {
         .padding(.top, 23)
         .padding(.bottom, 22)
         .frame(maxWidth: .infinity, minHeight: 195, alignment: .leading)
-        .background {
-            ZStack {
-                Theme.primary
-                Image("BalanceWave").resizable().scaledToFill()
+        .background { WaveCardBackground() }
+    }
+}
+
+/// Синий фон карточки с узором. Узор растягивается по карточке и обрезается по ее
+/// краям: картинка лежит поверх цвета, поэтому не меняет размер карточки.
+struct WaveCardBackground: View {
+    var body: some View {
+        Theme.primary
+            .overlay {
+                Image("BalanceWave").resizable().scaledToFill().accessibilityHidden(true)
             }
             .clipShape(RoundedRectangle(cornerRadius: Theme.balanceRadius))
-        }
     }
 }
 

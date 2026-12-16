@@ -269,13 +269,7 @@ struct ClearingReportView: View {
                     .padding(.horizontal, 22)
                     .padding(.vertical, 24)
                     .frame(maxWidth: .infinity, minHeight: 172, alignment: .leading)
-                    .background {
-                        ZStack {
-                            Theme.primary
-                            Image("BalanceWave").resizable().scaledToFill()
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.balanceRadius))
-                    }
+                    .background { WaveCardBackground() }
                     .padding(.top, 26)
                     section("Позиция")
                     InfoCard(rows: [

@@ -166,13 +166,17 @@ struct DiagnosticList<Content: View>: View {
     let title: String
     @ViewBuilder var content: () -> Content
 
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
-        List { content() }
-            .navigationTitle(title)
-            #if os(iOS)
-            .toolbar(.visible, for: .navigationBar)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+        VStack(spacing: 0) {
+            NavHeader(title: title) { dismiss() }
+            List { content() }
+        }
+        .background(Color.white)
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
     }
 }
 
