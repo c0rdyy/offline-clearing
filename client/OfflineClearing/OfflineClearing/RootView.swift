@@ -6,6 +6,7 @@
 // пополнение резерва и сброс в «Служебном».
 import SwiftUI
 import ClearingProtocol
+import ClientNetwork
 
 /// Разделы приложения: на iPhone первые три — вкладки, на Mac все пять — в боковой панели.
 enum AppSection: String, CaseIterable, Identifiable {
