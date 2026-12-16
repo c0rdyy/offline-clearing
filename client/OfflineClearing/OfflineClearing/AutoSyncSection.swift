@@ -40,26 +40,35 @@ struct AutoSyncSection: View {
     @State private var busy = false
     @State private var error = ""
 
+    /// Карточка на «Кошельке» в стиле нового дизайна (docs/12, шаг 3).
     var body: some View {
-        Section {
-            Button(action: enable) {
-                HStack {
-                    Label(busy ? "Включение…" : "Включить автосинхронизацию",
-                          systemImage: "arrow.triangle.2.circlepath.circle")
-                    if busy {
-                        Spacer()
-                        ProgressView()
-                    }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 14) {
+                AppIcon(icon: .sync, size: 23).foregroundStyle(Theme.primary)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Автосинхронизация выключена")
+                        .font(Theme.bodyBold).tracking(-0.35).foregroundStyle(Theme.text)
+                    Text("Нужна связь с узлом и одно подтверждение Face ID или Touch ID. Потом журнал "
+                         + "уходит на узел сам: ключ синхронизации не может подписать платёж.")
+                        .font(Theme.caption).tracking(-0.29).foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            Button(action: enable) {
+                if busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text("Включить автосинхронизацию")
+                }
+            }
+            .buttonStyle(.action(.softAccent))
             .disabled(busy)
             if !error.isEmpty {
-                Text(error).font(.caption).foregroundStyle(.red)
+                Text(error).font(Theme.caption).foregroundStyle(Theme.error)
             }
-        } footer: {
-            Text("Нужна связь с узлом и одно подтверждение Face ID или Touch ID. После этого журнал "
-                 + "уходит на узел без подтверждения: отдельный ключ синхронизации не может подписать платеж.")
         }
+        .padding(18)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 19))
     }
 
     private func enable() {

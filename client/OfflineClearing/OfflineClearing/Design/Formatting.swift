@@ -1,0 +1,65 @@
+// Подписи с датами и числами в новом дизайне: «09:27», «23 дек., 09:00», «Сегодня»,
+// «1 запись», «3 записи», «5 записей».
+import Foundation
+
+enum RuFormat {
+    private static let locale = Locale(identifier: "ru_RU")
+
+    private static func formatter(_ format: String) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.dateFormat = format
+        return formatter
+    }
+
+    private static let timeFormatter = formatter("HH:mm")
+    private static let dayTimeFormatter = formatter("d MMM, HH:mm")
+    private static let dayFormatter = formatter("d MMMM")
+    private static let dayYearFormatter = formatter("d MMMM yyyy")
+    private static let fullFormatter = formatter("d MMMM yyyy, HH:mm")
+
+    static func date(_ seconds: Int64) -> Date { Date(timeIntervalSince1970: TimeInterval(seconds)) }
+
+    /// «09:27».
+    static func time(_ seconds: Int64) -> String { timeFormatter.string(from: date(seconds)) }
+
+    /// «23 дек., 09:00».
+    static func dayTime(_ seconds: Int64) -> String { dayTimeFormatter.string(from: date(seconds)) }
+
+    /// «16 декабря 2026, 09:27».
+    static func full(_ seconds: Int64) -> String { fullFormatter.string(from: date(seconds)) }
+
+    /// Время для строки журнала: сегодня — «09:27», иначе — «12 дек., 09:27».
+    static func rowTime(_ seconds: Int64, now: Date = Date()) -> String {
+        Calendar.current.isDate(date(seconds), inSameDayAs: now) ? time(seconds) : dayTime(seconds)
+    }
+
+    /// Заголовок группы журнала: «Сегодня», «Вчера», «14 декабря», «14 декабря 2025».
+    static func dayHeader(_ seconds: Int64, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        let day = date(seconds)
+        if calendar.isDate(day, inSameDayAs: now) { return "Сегодня" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(day, inSameDayAs: yesterday) { return "Вчера" }
+        let sameYear = calendar.component(.year, from: day) == calendar.component(.year, from: now)
+        return (sameYear ? dayFormatter : dayYearFormatter).string(from: day)
+    }
+
+    /// «Сегодня, 09:27», «Вчера, 18:40», «14 декабря, 18:40».
+    static func dayAndTime(_ seconds: Int64, now: Date = Date()) -> String {
+        "\(dayHeader(seconds, now: now)), \(time(seconds))"
+    }
+
+    /// Согласование с числом: plural(1, «запись», «записи», «записей»).
+    static func plural(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
+        let tens = count % 100, units = count % 10
+        if (11...14).contains(tens) { return "\(count) \(many)" }
+        switch units {
+        case 1: return "\(count) \(one)"
+        case 2...4: return "\(count) \(few)"
+        default: return "\(count) \(many)"
+        }
+    }
+
+    static func records(_ count: Int) -> String { plural(count, "запись", "записи", "записей") }
+}

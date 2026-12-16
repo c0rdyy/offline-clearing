@@ -55,7 +55,7 @@ struct RootView: View {
                 #endif
             } else {
                 NavigationStack {
-                    ContentView(profile: $profile)
+                    RegistrationView(profile: $profile)
                 }
             }
         }
@@ -88,12 +88,14 @@ struct RootView: View {
 private struct SectionContent: View {
     let section: AppSection
     @Binding var profile: ParticipantProfile?
+    /// Переход в другой раздел: «Все записи» на главном экране, аватар — в профиль.
+    var open: (AppSection) -> Void = { _ in }
 
     var body: some View {
         if let current = profile {
             switch section {
             case .wallet:
-                ContentView(profile: $profile)
+                WalletView(profile: $profile, open: open)
             case .journal:
                 JournalView(profile: current)
             case .sync:
@@ -123,7 +125,7 @@ private struct PhoneShell: View {
             ForEach(AppSection.phoneTabs) { tab in
                 if opened.contains(tab) {
                     NavigationStack {
-                        SectionContent(section: tab, profile: $profile)
+                        SectionContent(section: tab, profile: $profile) { section = $0 }
                             .safeAreaInset(edge: .bottom, spacing: 0) {
                                 PhoneTabBar(selection: $section)
                             }
@@ -134,7 +136,7 @@ private struct PhoneShell: View {
                 }
             }
         }
-        .animation(.easeInOut(duration: Theme.tabTransition), value: section)
+        .animation(Theme.tabTransition, value: section)
         .onChange(of: section, initial: true) { _, tab in
             // Разделы Mac без своей вкладки на iPhone открываются из «Кошелька».
             if !AppSection.phoneTabs.contains(tab) { section = .wallet; return }
@@ -195,7 +197,7 @@ private struct MacShell: View {
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             NavigationStack {
-                SectionContent(section: section, profile: $profile)
+                SectionContent(section: section, profile: $profile) { section = $0 }
             }
             .id(section)
         }

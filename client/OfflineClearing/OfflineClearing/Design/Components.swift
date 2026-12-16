@@ -56,19 +56,23 @@ struct ActionButtonStyle: ButtonStyle {
         @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
+            // Недоступная кнопка в макете серая: фон #E6E9F1, текст #63697C («Оплатить»
+            // при истекшем сертификате).
             configuration.label
                 .labelStyle(ActionLabelStyle())
                 .font(Theme.bodyBold)
                 .tracking(-0.35)
-                .foregroundStyle(kind.foreground)
+                .foregroundStyle(isEnabled ? kind.foreground : Theme.secondary)
                 .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight)
-                .background(kind.background, in: RoundedRectangle(cornerRadius: Theme.buttonRadius))
+                .background(isEnabled ? kind.background : Theme.line,
+                            in: RoundedRectangle(cornerRadius: Theme.buttonRadius))
                 .overlay {
-                    if kind == .outline {
+                    if kind == .outline && isEnabled {
                         RoundedRectangle(cornerRadius: Theme.buttonRadius).strokeBorder(Theme.line)
                     }
                 }
-                .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
+                .opacity(configuration.isPressed ? 0.85 : 1)
+                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
                 .contentShape(RoundedRectangle(cornerRadius: Theme.buttonRadius))
         }
     }
@@ -345,7 +349,7 @@ struct JournalRowView: View {
 /// Плашка с значком и текстом: зеленая «Целостность журнала проверена»,
 /// серая «Резерв переводится с вашего счета», красная для ошибок.
 struct NoticeCard: View {
-    enum Tone { case neutral, success, error }
+    enum Tone { case neutral, success, error, accent }
 
     let icon: Icon
     let text: String
@@ -371,6 +375,7 @@ struct NoticeCard: View {
         case .neutral: return Theme.secondary
         case .success: return Theme.done
         case .error: return Theme.error
+        case .accent: return Theme.primary
         }
     }
 
@@ -379,7 +384,42 @@ struct NoticeCard: View {
         case .neutral: return Theme.surface
         case .success: return Theme.doneSoft
         case .error: return Theme.errorSoft
+        case .accent: return Theme.primarySoft
         }
+    }
+}
+
+// MARK: - Поля ввода
+
+/// Поле формы из макета: подпись 14 pt над полем 52 pt на поверхности, текст 17 pt.
+struct FormField<Field: View>: View {
+    let title: String
+    @ViewBuilder var field: () -> Field
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(Theme.footnote).tracking(-0.31).foregroundStyle(Theme.secondary)
+            field()
+                .textFieldStyle(.plain)
+                .font(Theme.font(17)).tracking(-0.37)
+                .foregroundStyle(Theme.text)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 52)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+}
+
+/// Кнопки внизу экрана над полосой жестов, как в макете (отступ 20 pt).
+struct BottomActions<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(spacing: 12) { content() }
+            .padding(.horizontal, Theme.screenPadding)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
+            .background(Color.white)
     }
 }
 
@@ -478,9 +518,10 @@ extension ResultScreen where Content == EmptyView {
 /// Синяя карточка «Доступно без сети» с узором из макета (353×195, радиус 24).
 struct BalanceCard: View {
     let available: String
+    /// «из 10 000 ₽» или «Сертификат истёк».
     let caption: String
+    /// «До 23 дек., 09:00» или «Обновите сертификат».
     let validUntil: String
-    var expired = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -492,7 +533,7 @@ struct BalanceCard: View {
             Text(caption).font(Theme.font(15)).tracking(-0.33)
             Spacer(minLength: 16)
             HStack(spacing: 7) {
-                AppIcon(icon: expired ? .alert : .shield, size: 17)
+                AppIcon(icon: .shield, size: 17)
                 Text(validUntil).font(Theme.captionBold).tracking(-0.29)
             }
         }
@@ -503,10 +544,8 @@ struct BalanceCard: View {
         .frame(maxWidth: .infinity, minHeight: 195, alignment: .leading)
         .background {
             ZStack {
-                expired ? Theme.secondary : Theme.primary
-                if !expired {
-                    Image("BalanceWave").resizable().scaledToFill()
-                }
+                Theme.primary
+                Image("BalanceWave").resizable().scaledToFill()
             }
             .clipShape(RoundedRectangle(cornerRadius: Theme.balanceRadius))
         }
@@ -598,5 +637,17 @@ struct DesignSystemPreview: View {
     } actions: {
         Button("Сканировать ещё") {}.buttonStyle(.action(.softAccent))
         Button("Готово") {}.buttonStyle(.action())
+    }
+}
+
+extension JournalRowView {
+    /// Строка по записи журнала: «Оплата B7D2» со знаком минус или «От CA31» с плюсом.
+    init(item: JournalItem, subtitle: String, showStatus: Bool = true) {
+        let incoming = item.direction == .incoming
+        self.init(title: incoming ? "От \(item.counterparty)" : "Оплата \(item.counterparty)",
+                  subtitle: subtitle,
+                  amount: incoming ? item.amount : -item.amount,
+                  incoming: incoming,
+                  status: showStatus ? item.status : nil)
     }
 }
