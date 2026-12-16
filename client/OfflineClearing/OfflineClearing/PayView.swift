@@ -1,9 +1,14 @@
-// Экран «Оплатить» (docs/05_Клиент.md, раздел 3; US-2, US-4; этап C7).
-// Сканирование кода получателя → сверка имени и короткого кода → сумма →
-// «Подписать» с Face ID / Touch ID → запись в журнал → QR-код транзакции.
-// Сеть не нужна. Если есть незавершенная оплата, сразу показывается ее код.
+// Экран «Оплатить» (docs/05_Клиент.md, раздел 3; US-2, US-4; этап C7). Новый дизайн —
+// docs/12, шаг 5, раздел макета «02 Оплата»: сканер кода получателя («scan») →
+// сверка имени и короткого кода и сумма на цифровой клавиатуре («pay», «limit») →
+// «Подписать» с системным запросом Face ID / Touch ID → запись в журнал → синий экран
+// с QR-кодом платежа («code»). Отмена подписи — «cancel», нет камеры — «camera»,
+// чужой QR-код — «wrong». Сеть не нужна. Если есть незавершенная оплата, сразу
+// показывается ее код.
 import SwiftUI
 import os
+import LocalAuthentication
+import Security
 import ClearingProtocol
 import ClientCrypto
 import ClientJournal
@@ -17,6 +22,8 @@ struct PayView: View {
         case scan
         case amount(PayeeCode)
         case code(OutgoingPayment)
+        /// Подпись не выполнена: платеж не создан, лимит не изменился.
+        case failed(PayeeCode, title: String, message: String)
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -24,36 +31,35 @@ struct PayView: View {
     @State private var step = Step.scan
     @State private var amountText = ""
     @State private var available: Int64?
+    /// Отказ, известный до Face ID (срок сертификата, оплата самому себе).
     @State private var message = ""
     @State private var busy = false
     @State private var loaded = false
-    /// Поле суммы получает фокус сразу: на iPhone открывается клавиатура,
-    /// на Mac можно печатать без щелчка по полю.
-    @FocusState private var amountFocused: Bool
     private static let log = Logger(subsystem: "ru.diplom.OfflineClearing", category: "PayView")
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
-                switch step {
-                case .scan:
-                    scanStep
-                case let .amount(payee):
-                    amountStep(payee)
-                case let .code(payment):
-                    PaymentCodeView(payment: payment) { finish(payment) }
-                }
-                if !message.isEmpty {
-                    Label(message, systemImage: "xmark.octagon.fill")
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(.leading)
+        Group {
+            switch step {
+            case .scan:
+                ScannerScreen(scanner: scanner, title: "Код получателя",
+                              subtitle: "Попросите получателя открыть «Получить» и показать QR-код.",
+                              wrongCodeMessage: "Нужен код из раздела «Получить» на устройстве получателя.",
+                              onClose: { dismiss() })
+            case let .amount(payee):
+                amountStep(payee)
+            case let .code(payment):
+                PaymentCodeView(payment: payment, onClose: { dismiss() }) { finish(payment) }
+            case let .failed(payee, title, message):
+                ResultScreen(stamp: ResultStamp(icon: .alert, tone: .error), title: title, message: message,
+                             onClose: { dismiss() }) {
+                    Button("Вернуться к сумме") { show(.amount(payee)) }.buttonStyle(.action())
                 }
             }
-            .padding()
-            .frame(maxWidth: 520)
-            .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Оплатить")
+        .animation(Theme.pushTransition, value: stepKey)
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
         .onAppear(perform: load)
         .onDisappear {
             scanner.stop()
@@ -63,75 +69,117 @@ struct PayView: View {
         .onChange(of: scanner.result) { _, result in
             if case let .payee(code)? = result {
                 Self.log.info("Код получателя распознан, показан ввод суммы")
+                amountText = ""
                 show(.amount(code))
             }
         }
     }
 
-    // MARK: Шаги
-
-    private var scanStep: some View {
-        VStack(spacing: 12) {
-            ScannerView(scanner: scanner)
-            Text("Наведите камеру на QR-код на экране получателя («Получить»)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            if let available {
-                Text("Остаток лимита: \(Money.format(available))").font(.callout)
-            }
-            if scanner.state == .idle {
-                Button("Запустить камеру") { scanner.start() }.buttonStyle(.bordered)
-            }
+    private var stepKey: Int {
+        switch step {
+        case .scan: return 0
+        case .amount: return 1
+        case .code: return 2
+        case .failed: return 3
         }
     }
 
+    // MARK: Сумма
+
     private func amountStep(_ payee: PayeeCode) -> some View {
-        VStack(spacing: 16) {
-            GroupBox {
-                VStack(spacing: 6) {
-                    Text(payee.name)
-                        .font(.title2.bold())
-                        .multilineTextAlignment(.center)
-                    Text(payee.shortCode)
-                        .font(.system(size: 48, weight: .bold, design: .monospaced))
-                }
-                .frame(maxWidth: .infinity)
-            } label: {
-                Text("Сверьте имя и код с экраном получателя")
-            }
-
-            TextField("Сумма, ₽", text: $amountText)
-                .font(.title2)
-                .multilineTextAlignment(.center)
-                .textFieldStyle(.roundedBorder)
-                #if os(iOS)
-                .keyboardType(.decimalPad)
-                #endif
-                .focused($amountFocused)
-                .onAppear { amountFocused = true }
-                .onSubmit { sign(payee) }
-            if let available {
-                Text("Остаток лимита: \(Money.format(available))")
-                    .foregroundStyle(.secondary)
-            }
-
-            Button {
-                sign(payee)
-            } label: {
-                Label(busy ? "Подпись…" : "Подписать", systemImage: "signature").frame(maxWidth: 320)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(busy || amountText.isEmpty)
-
-            Button("Другой получатель") {
+        VStack(spacing: 0) {
+            NavHeader(title: "Оплата") {
                 amountText = ""
                 show(.scan)
                 scanner.start()
             }
-            .disabled(busy)
+            ScrollView {
+                VStack(spacing: 0) {
+                    InitialsAvatar(name: payee.name, size: 59)
+                        .padding(.top, 24)
+                    Text(payee.name)
+                        .font(Theme.font(22, .bold)).tracking(-0.5)
+                        .foregroundStyle(Theme.text)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 18)
+                    Text(spacedCode(payee.shortCode))
+                        .font(Theme.font(29, .bold)).monospacedDigit()
+                        .foregroundStyle(Theme.primary)
+                        .padding(.top, 8)
+                        .accessibilityLabel("Короткий код \(spacedCode(payee.shortCode))")
+                    Text("Сверьте имя и код с получателем")
+                        .font(Theme.footnote).foregroundStyle(Theme.secondary)
+                        .padding(.top, 6)
+                    Text(amountDisplay)
+                        .font(Theme.font(52, .bold)).tracking(-2).monospacedDigit()
+                        .foregroundStyle(problem != nil ? Theme.error : (amountText.isEmpty ? Theme.line : Theme.text))
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                        .padding(.top, 36)
+                        .contentTransition(.numericText())
+                    Text(problem ?? availableLine)
+                        .font(Theme.row).tracking(-0.33)
+                        .foregroundStyle(problem != nil ? Theme.error : Theme.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 10)
+                    AmountKeypad(text: $amountText) { sign(payee) }
+                        .padding(.top, 34)
+                        .frame(maxWidth: 360)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Theme.screenPadding)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            Button {
+                sign(payee)
+            } label: {
+                if busy {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small).tint(.white)
+                        Text("Подпись…")
+                    }
+                } else {
+                    ActionLabel("Подписать", icon: .faceid)
+                }
+            }
+            .buttonStyle(.action())
+            .disabled(busy || amount == nil || problem != nil)
+            .frame(maxWidth: 520)
+            .padding(.horizontal, Theme.screenPadding)
+            .padding(.bottom, 16)
         }
+        .background(Color.white)
+    }
+
+    private var amount: Int64? { Money.parseRubles(amountText) }
+
+    /// «1 200 ₽», «150,5 ₽» по мере ввода; пустое поле — «0 ₽» серым.
+    private var amountDisplay: String {
+        guard !amountText.isEmpty else { return "0 ₽" }
+        let parts = amountText.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
+        var rubles = String(parts[0].isEmpty ? "0" : parts[0])
+        var groups: [String] = []
+        while rubles.count > 3 {
+            groups.insert(String(rubles.suffix(3)), at: 0)
+            rubles.removeLast(3)
+        }
+        groups.insert(rubles, at: 0)
+        var text = groups.joined(separator: "\u{202F}")
+        if parts.count == 2 { text += "," + parts[1] }
+        return text + " ₽"
+    }
+
+    private var availableLine: String {
+        guard let available else { return "" }
+        return "Доступно без сети \(Money.format(available))"
+    }
+
+    /// Причина, по которой подписать нельзя: сумма выше лимита или отказ до Face ID.
+    private var problem: String? {
+        if !message.isEmpty { return message }
+        if let amount, let available, amount > available {
+            return "Сумма выше лимита на \(Money.format(amount - available))"
+        }
+        return nil
     }
 
     // MARK: Действия
@@ -147,7 +195,7 @@ struct PayView: View {
                 return
             }
         } catch {
-            message = "\(error)"
+            Self.log.error("Сводка оплаты не прочитана: \(String(describing: error), privacy: .public)")
         }
         scanner.start()
     }
@@ -158,11 +206,8 @@ struct PayView: View {
     }
 
     private func sign(_ payee: PayeeCode) {
-        guard !busy else { return }
-        guard let amount = Money.parseRubles(amountText) else {
-            message = "Введите сумму в рублях, например 150 или 150,50"
-            return
-        }
+        guard !busy, problem == nil else { return }
+        guard let amount else { return }
         let payer: Payer
         let key: Unchecked<DeviceKey>
         let last: ClearingProtocol.Transaction?
@@ -216,16 +261,112 @@ struct PayView: View {
                 } catch let error as PaymentError {
                     message = error.message
                 } catch {
-                    message = "Подпись не выполнена: \(error)"
+                    if Self.isCancelled(error) {
+                        show(.failed(payee, title: "Подпись отменена",
+                                     message: "Платёж не создан.\nОстаток лимита не изменился."))
+                    } else {
+                        show(.failed(payee, title: "Подпись не выполнена",
+                                     message: "Платёж не создан, остаток лимита не изменился. \(error)"))
+                    }
                 }
             }
         }
+    }
+
+    /// Человек отменил Face ID / Touch ID или система прервала запрос.
+    private static func isCancelled(_ error: Error) -> Bool {
+        var current: NSError? = error as NSError
+        while let ns = current {
+            if ns.domain == LAErrorDomain,
+               [LAError.userCancel.rawValue, LAError.systemCancel.rawValue, LAError.appCancel.rawValue,
+                LAError.userFallback.rawValue].contains(ns.code) {
+                return true
+            }
+            if ns.domain == NSOSStatusErrorDomain, ns.code == Int(errSecUserCanceled) { return true }
+            current = ns.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
     }
 
     private func finish(_ payment: OutgoingPayment) {
         if let payer = try? AppJournal.payer(for: profile) { payer.confirm(payment) }
         AppJournal.notifyChanged()
         dismiss()
+    }
+}
+
+/// Цифровая клавиатура суммы из макета: 3×4, цифры 29 pt, запятая и стирание.
+/// На Mac сумму можно набирать и с клавиатуры.
+private struct AmountKeypad: View {
+    @Binding var text: String
+    var submit: () -> Void
+    @FocusState private var focused: Bool
+
+    private let rows: [[String]] = [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], [",", "0", "⌫"]]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(rows, id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(row, id: \.self) { key in
+                        Button {
+                            press(key)
+                        } label: {
+                            Group {
+                                if key == "⌫" {
+                                    AppIcon(icon: .backspace, size: 25)
+                                } else {
+                                    Text(key).font(Theme.font(29)).monospacedDigit()
+                                }
+                            }
+                            .foregroundStyle(Theme.text)
+                            .frame(maxWidth: .infinity, minHeight: 68)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(KeyStyle())
+                        .accessibilityLabel(key == "⌫" ? "Стереть" : key == "," ? "Запятая" : key)
+                    }
+                }
+            }
+        }
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onAppear { focused = true }
+        .onKeyPress { press in
+            if press.key == .delete { self.press("⌫"); return .handled }
+            if press.key == .return { submit(); return .handled }
+            let c = press.characters
+            if c.count == 1, "0123456789".contains(c) { self.press(c); return .handled }
+            if c == "," || c == "." { self.press(","); return .handled }
+            return .ignored
+        }
+    }
+
+    /// Не больше двух знаков после запятой и 7 цифр рублей; ведущий ноль заменяется.
+    private func press(_ key: String) {
+        switch key {
+        case "⌫":
+            if !text.isEmpty { text.removeLast() }
+        case ",":
+            if !text.contains(",") { text = (text.isEmpty ? "0" : text) + "," }
+        default:
+            if let comma = text.firstIndex(of: ",") {
+                if text[text.index(after: comma)...].count < 2 { text += key }
+            } else if text == "0" {
+                text = key
+            } else if text.count < 7 {
+                text += key
+            }
+        }
+    }
+
+    private struct KeyStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .background(configuration.isPressed ? Theme.surface : .clear,
+                            in: RoundedRectangle(cornerRadius: 16))
+        }
     }
 }
 

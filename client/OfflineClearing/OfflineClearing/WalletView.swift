@@ -57,13 +57,14 @@ struct WalletView: View {
                 // На macOS при возврате с экрана оплаты onAppear не вызывается снова:
                 // сводку пересчитываем по уведомлению об изменении журнала.
                 .onReceive(NotificationCenter.default.publisher(for: .journalChanged)) { _ in reload() }
-                .alert("Незавершённая оплата", isPresented: $askPending, presenting: pending) { _ in
-                    Button("Показать код") { route = .pay }
-                    Button("Позже", role: .cancel) {}
-                } message: { payment in
-                    Text("\(Money.format(payment.transaction.amount)) получателю "
-                         + "\(payment.payeeName ?? payment.payeeShortCode) подписано, но не завершено. "
-                         + "Показать тот же QR-код получателю?")
+                // Незавершённая оплата (кадр «pending»): лист снизу поверх кошелька.
+                .sheet(isPresented: $askPending) {
+                    PendingPaymentSheet(payment: pending) {
+                        askPending = false
+                        route = .pay
+                    } later: {
+                        askPending = false
+                    }
                 }
         }
     }
@@ -304,6 +305,8 @@ struct WalletView: View {
     private var syncSubtitle: String {
         if sync.state.running { return "Синхронизация…" }
         if expired { return "Нужен новый сертификат" }
+        // Подписанная оплата, код которой получатель ещё не принял (кадр «later»).
+        if pending != nil { return "Оплата ждёт показа кода" }
         var parts: [String] = []
         if let at = summary?.lastSyncAt {
             parts.append(Calendar.current.isDateInToday(RuFormat.date(at))
@@ -331,6 +334,7 @@ struct WalletView: View {
                                               certificate: try profile.parsedCertificate(),
                                               lastSyncAt: AppJournal.lastSyncAt, now: AppJournal.now)
             recent = Array(try journal.items().prefix(5))
+            pending = try? AppJournal.payer(for: profile).pending()
             summaryError = ""
         } catch {
             summary = nil
@@ -338,12 +342,61 @@ struct WalletView: View {
         }
     }
 
-    /// При запуске: если оплата подписана, но не закрыта «Готово», предложить ее код.
+    /// При запуске: если оплата подписана, но получатель её не принял, предложить её код.
     private func checkPending() {
         guard !checkedPending else { return }
         checkedPending = true
         guard let profile, let payment = try? AppJournal.payer(for: profile).pending() else { return }
         pending = payment
         askPending = true
+    }
+}
+
+/// Лист «Незавершённая оплата» (кадр «Оплата · pending»): значок QR, пояснение,
+/// «Показать код» и «Позже». Повторный показ кода лимит не уменьшает.
+private struct PendingPaymentSheet: View {
+    let payment: OutgoingPayment?
+    var show: () -> Void
+    var later: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppIcon(icon: .qr, size: 28)
+                .foregroundStyle(Theme.primary)
+                .frame(width: 56, height: 56)
+                .background(Theme.primarySoft, in: Circle())
+                .padding(.top, 28)
+            Text("Незавершённая оплата")
+                .textStyle(Theme.sectionTitle).foregroundStyle(Theme.text)
+                .padding(.top, 18)
+            Text(message)
+                .font(Theme.row).tracking(-0.33).foregroundStyle(Theme.secondary)
+                .multilineTextAlignment(.center).lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+            Button(action: show) { ActionLabel("Показать код", icon: .qr) }
+                .buttonStyle(.action())
+                .padding(.top, 24)
+            Button("Позже", action: later)
+                .font(Theme.bodyBold).foregroundStyle(Theme.text)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .buttonStyle(.plain)
+                .padding(.top, 6)
+        }
+        .padding(.horizontal, Theme.screenPadding)
+        .padding(.bottom, 12)
+        #if os(macOS)
+        .frame(width: 420)
+        #endif
+        .presentationDetents([.height(360)])
+        .presentationCornerRadius(28)
+        .presentationDragIndicator(.visible)
+    }
+
+    private var message: String {
+        guard let payment else { return "Покажите получателю тот же QR-код." }
+        let name = payment.payeeName ?? payment.payeeShortCode
+        return "Вы уже подписали оплату \(Money.format(payment.transaction.amount)) для \(name). "
+            + "Покажите тот же QR-код. Лимит повторно не уменьшится."
     }
 }

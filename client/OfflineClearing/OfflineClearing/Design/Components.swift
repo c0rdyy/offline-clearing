@@ -20,13 +20,15 @@ enum ActionKind {
     case outline
     /// Светло-красная (#FEEFEA), красный текст: «Сбросить регистрацию».
     case danger
+    /// Белая без рамки, темный текст: кнопка на синем экране («Получатель принял»).
+    case light
 
     var background: Color {
         switch self {
         case .primary: return Theme.primary
         case .dark: return Theme.text
         case .soft, .softAccent: return Theme.primarySoft
-        case .outline: return .white
+        case .outline, .light: return .white
         case .danger: return Theme.errorSoft
         }
     }
@@ -36,7 +38,7 @@ enum ActionKind {
         case .primary, .dark: return .white
         case .soft: return Theme.onPrimarySoft
         case .softAccent: return Theme.primary
-        case .outline: return Theme.text
+        case .outline, .light: return Theme.text
         case .danger: return Theme.error
         }
     }
