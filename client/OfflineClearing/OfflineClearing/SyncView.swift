@@ -155,7 +155,6 @@ struct SyncView: View {
 
     private var mainRows: [InfoRow] {
         [
-            InfoRow(label: "Узел", value: profile.nodeURL.host ?? profile.nodeURL.absoluteString),
             InfoRow(label: "Последняя синхронизация", value: state.lastSyncAt.map(lastSync) ?? "Ещё не было"),
             InfoRow(label: "В очереди", value: unsynced > 0 ? RuFormat.records(unsynced) : "0"),
         ]

@@ -86,12 +86,7 @@ struct ServiceView: View {
                     Text("Служебное").font(Theme.font(32, .bold)).tracking(-1.3).foregroundStyle(Theme.text)
                         .padding(.top, 30)
                     #endif
-                    InfoCard(rows: [
-                        InfoRow(label: "Версия протокола", value: "\(protocolVersion)"),
-                        InfoRow(label: "Сертификат", value: bytes(Certificate.size)),
-                        InfoRow(label: "Транзакция", value: bytes(ClearingProtocol.Transaction.size)),
-                        InfoRow(label: "Код транзакции", value: bytes(TransactionCode.size)),
-                    ])
+                    InfoCard(rows: infoRows)
                     .padding(.top, 24)
                     VStack(spacing: 16) {
                         link("Проверка сканера", icon: .scan, to: .scan)
@@ -128,6 +123,21 @@ struct ServiceView: View {
     private func link(_ title: String, icon: Icon, to destination: Route) -> some View {
         Button { route = destination } label: { ActionLabel(title, icon: icon) }
             .buttonStyle(.action(.outline))
+    }
+
+    /// Адрес узла нужен только для проверки подключения, поэтому он здесь, а не на экране синхронизации.
+    private var infoRows: [InfoRow] {
+        var rows = [
+            InfoRow(label: "Версия протокола", value: "\(protocolVersion)"),
+            InfoRow(label: "Сертификат", value: bytes(Certificate.size)),
+            InfoRow(label: "Транзакция", value: bytes(ClearingProtocol.Transaction.size)),
+            InfoRow(label: "Код транзакции", value: bytes(TransactionCode.size)),
+        ]
+        if let url = profile?.nodeURL {
+            let host = url.host ?? url.absoluteString
+            rows.insert(InfoRow(label: "Адрес узла", value: url.port.map { "\(host):\($0)" } ?? host), at: 0)
+        }
+        return rows
     }
 
     private func bytes(_ count: Int) -> String {
