@@ -175,6 +175,24 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(node.entries.count, 4)
     }
 
+    /// Журнал больше предела одного запроса уходит несколькими пакетами по 500 записей.
+    @MainActor
+    func testJournalOverBatchLimitIsSplit() async throws {
+        var tx: ClearingProtocol.Transaction?
+        var entry: JournalEntry?
+        for i in 0..<Int64(1_001) {
+            tx = try createPayment(signer: key, certificate: cert, lastTransaction: tx, payeeId: UUID(), amount: 1,
+                                   now: node.now + i)
+            entry = try JournalEntry.append(after: entry, direction: .outgoing, tx: try XCTUnwrap(tx).toBytes(),
+                                            recordedAt: node.now + i, payerCertificate: nil)
+            try journal.storage.insert(JournalRecord(entry: try XCTUnwrap(entry)))
+        }
+        let outcome = try await synchronizer().run(profile: profile, signer: key)
+        XCTAssertEqual(node.requests.map(\.entries.count), [500, 500, 1])
+        XCTAssertEqual(outcome.sentEntries, 1_001)
+        XCTAssertEqual(try journal.unsyncedCount(), 0)
+    }
+
     @MainActor
     func testClearingReportMarksClearedOnce() async throws {
         let payments = try pay(3)
