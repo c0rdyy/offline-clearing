@@ -1,8 +1,8 @@
-"""Работа с запущенным узлом по сети, как это делают приложение и администратор.
+"""Работа с запущенным узлом по сети от имени участника и администратора.
 
-Только стандартная библиотека и эталон протокола (`protocol/`), поэтому скрипты
-этапа D запускаются и в облаке против uvicorn, и на Mac против `docker compose`
-(HTTPS через nginx, сертификат узла проверяется по `deploy/secrets/ca.crt`).
+Нужны только стандартная библиотека и пакет protocol, поэтому скрипты можно запускать
+и против uvicorn, и против узла в docker compose. Для HTTPS сертификат узла проверяется
+по файлу deploy/secrets/ca.crt.
 """
 
 from __future__ import annotations
@@ -42,14 +42,14 @@ class Response:
 
 
 class Http:
-    """Клиент HTTP(S) с cookie: base_url вида https://localhost или http://127.0.0.1:8000."""
+    """Простой HTTP-клиент, который сохраняет cookie."""
 
     def __init__(self, base_url: str, cafile: str | None = None):
         self.base_url = base_url.rstrip("/")
         handlers: list = [urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), _NoRedirect()]
         if self.base_url.startswith("https"):
             handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=cafile)))
-        # Узел в локальной сети: системный прокси не нужен.
+        # Узел находится в локальной сети, системный прокси только помешал бы.
         handlers.append(urllib.request.ProxyHandler({}))
         self.opener = urllib.request.build_opener(*handlers)
 
@@ -76,6 +76,8 @@ class Http:
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Отключает автоматический переход, чтобы видеть код ответа 303."""
+
     def redirect_request(self, *args, **kwargs):
         return None
 
@@ -88,6 +90,8 @@ def b64(data: bytes) -> str:
 
 @dataclass
 class AccountRow:
+    """Счет участника со страницы администратора."""
+
     participant_id: uuid.UUID
     name: str
     status: str
@@ -98,6 +102,7 @@ class AccountRow:
 
 
 def parse_money(text: str) -> int:
+    """Переводит сумму со страницы в копейки."""
     text = html.unescape(text).strip()
     if text in ("—", ""):
         return 0
@@ -112,7 +117,7 @@ def _cells(row_html: str) -> list[str]:
 
 
 class Admin:
-    """Веб-интерфейс администратора /admin: те же действия, что вручную в браузере."""
+    """Работает с веб-интерфейсом администратора, как это делает человек в браузере."""
 
     def __init__(self, http_client: Http, login: str, password: str):
         self.http = http_client
@@ -164,11 +169,10 @@ class Admin:
 
 @dataclass(eq=False)
 class Device:
-    """Клиент участника по протоколу: ключ, сертификат, журнал, прием по QR и синхронизация.
+    """Устройство участника без интерфейса.
 
-    Повторяет поведение приложения (05_Клиент.md), но без интерфейса: так сценарий
-    и атаки воспроизводятся автоматически. Измененное приложение нарушителя
-    моделируется прямой правкой журнала и транзакций.
+    Повторяет поведение приложения: хранит ключ, сертификат и журнал, платит, принимает платежи
+    и синхронизируется. Чтобы изобразить нарушителя, скрипты изменяют журнал напрямую.
     """
 
     name: str
@@ -183,14 +187,14 @@ class Device:
     receiver: ReceiverJournal = field(default_factory=ReceiverJournal)
     synced_up_to: int = -1
     known_clearing_run_id: int | None = None
-    sync_key: object | None = None  # ключ синхронизации без Face ID (docs/10, раздел 2)
+    sync_key: object | None = None
 
     def signed_post(self, path: str, payload: dict, *, tamper=None, key=None, key_kind: str | None = None,
                     prove_sync_key=None) -> Response:
-        """Подписанный запрос: по умолчанию ключом платежей, как в MVP.
+        """Отправляет подписанный запрос. По умолчанию подписывает ключом платежей.
 
-        key и key_kind — подписать другим ключом и поставить заголовок X-Key;
-        prove_sync_key — подписать ту же строку ключом синхронизации (X-Sync-Signature).
+        key и key_kind задают другой ключ и заголовок X-Key, prove_sync_key добавляет подпись
+        ключом синхронизации. Функция tamper изменяет тело уже после подписи.
         """
         challenge = self.node.post_json("/api/v1/challenges").json()
         body = json.dumps(payload).encode()
@@ -208,7 +212,7 @@ class Device:
         return self.node.request("POST", path, body, headers)
 
     def enable_sync_key(self, sync_key=None) -> Response:
-        """Привязать ключ синхронизации: подпись ключом платежей и X-Sync-Signature."""
+        """Создает ключ синхронизации и привязывает его на узле."""
         sync_key = sync_key or crypto.generate_private_key()
         resp = self.signed_post("/api/v1/participants/sync-key", {
             "participant_id": str(self.participant_id),
@@ -242,10 +246,10 @@ class Device:
     def payee_qr(self) -> str:
         return PayeeCode(self.participant_id, self.name[:32]).to_qr()
 
-    # Без сети --------------------------------------------------------------
+    # --- Без сети ------------------------------------------------------------
 
     def pay(self, payee_qr: str, amount: int, now: int | None = None) -> str:
-        """Оплата по QR-коду получателя: подпись, запись в журнал, QR-код транзакции."""
+        """Создает платеж, записывает его в журнал и возвращает QR-код."""
         now = now or int(time.time())
         payee = PayeeCode.from_qr(payee_qr)
         tx = create_payment(self.key, self.cert, self.sent[-1] if self.sent else None,
@@ -255,7 +259,7 @@ class Device:
         return TransactionCode(tx, self.cert).to_qr()
 
     def accept(self, qr: str, now: int | None = None) -> Transaction:
-        """Прием платежа без сети: 9 проверок п. 4.2, затем запись в журнал."""
+        """Проверяет платеж и записывает его в журнал."""
         now = now or int(time.time())
         code = verify_incoming(qr, node_public_key=self.node_public_key, own_id=self.participant_id,
                                now=now, journal=self.receiver)
@@ -268,9 +272,10 @@ class Device:
         self.journal.append(entry)
         return entry
 
-    # Синхронизация -----------------------------------------------------------
+    # --- Синхронизация -------------------------------------------------------
 
     def sync(self, entries: list[JournalEntry] | None = None, from_index: int | None = None) -> Response:
+        """Отправляет один пакет записей. По умолчанию это первые неподтвержденные."""
         start = self.synced_up_to + 1 if from_index is None else from_index
         batch = self.journal[start:start + 500] if entries is None else entries
         payload = {"participant_id": str(self.participant_id), "from_index": start,
@@ -290,6 +295,7 @@ class Device:
         return resp
 
     def sync_all(self) -> list[Response]:
+        """Отправляет все неподтвержденные записи."""
         responses = []
         while True:
             resp = self.sync()
@@ -307,7 +313,7 @@ def entry_json(entry: JournalEntry) -> dict:
 
 
 def rebuild_journal(records: list[tuple[str, bytes, int, bytes | None]]) -> list[JournalEntry]:
-    """Журнал с пересчитанной цепочкой entry_hash: так поступил бы нарушитель, правя свой журнал."""
+    """Собирает журнал заново с правильными хешами, как сделал бы нарушитель."""
     journal: list[JournalEntry] = []
     for direction, raw, at, cert in records:
         journal.append(JournalEntry.append(journal[-1] if journal else None, direction, raw, at, cert))

@@ -1,4 +1,4 @@
-"""Проверки узла при синхронизации, п. 4.3 протокола, и цепочка журнала."""
+"""Проверки узла (docs/02_Протокол.md, п. 4.3) и цепочка журнала."""
 
 import uuid
 
@@ -42,7 +42,7 @@ def test_check_record_accepts_valid(world):
 def test_check_record_rejects_bad_signature_without_blame(world):
     a, b = world.participant("A"), world.participant("B")
     raw = bytearray(a.pay(b, 100).to_bytes())
-    raw[50] ^= 1  # сумма
+    raw[50] ^= 1  # байт в поле суммы
     with pytest.raises(Rejected) as exc:
         check_record(bytes(raw), a.cert, world.node_pub)
     assert exc.value.code == "transaction_signature"
@@ -87,21 +87,21 @@ def test_duplicates_from_payer_and_payee_are_merged(world):
 def test_resigned_same_body_is_not_double_spend(world):
     a, b = world.participant("A"), world.participant("B")
     t1 = a.pay(b, 100)
-    again = t1.with_signature(crypto.sign(a.key, t1.body()))  # ECDSA дает новую подпись
+    again = t1.with_signature(crypto.sign(a.key, t1.body()))  # подпись ECDSA каждый раз новая
     assert again.tx_hash != t1.tx_hash
-    assert deduplicate([t1, again]) == [t1]  # в клиринг идет один раз
+    assert deduplicate([t1, again]) == [t1]  # в клиринг транзакция войдет один раз
     assert detect_violations([t1, again], world.certs) == []
 
 
 def test_double_spend_detected_with_evidence(world):
     a, b, c = world.participant("A"), world.participant("B"), world.participant("C")
     t1 = a.pay(b, 100)
-    a.sent.clear()  # приложение сброшено, номер 1 используется снова
+    a.sent.clear()  # номер 1 используется повторно
     t1x = a.pay(c, 100)
     [v] = detect_violations([t1, t1x], world.certs)
     assert (v.kind, v.payer_id, v.seq) == (DOUBLE_SPEND, a.id, 1)
     assert set(v.evidence) == {t1, t1x}
-    for tx in v.evidence:  # доказательство: обе транзакции подписаны ключом нарушителя
+    for tx in v.evidence:  # обе транзакции подписаны ключом нарушителя
         assert crypto.verify(a.cert.public_key, tx.body(), tx.signature)
 
 
@@ -115,7 +115,7 @@ def test_chain_break_prev_hash(world):
 def test_chain_break_cumulative(world):
     a, b = world.participant("A"), world.participant("B")
     t1 = a.pay(b, 500)
-    t2 = resign(a.pay(b, 100), a.key, cumulative=100)  # «забыл» первый платеж
+    t2 = resign(a.pay(b, 100), a.key, cumulative=100)  # первый платеж не учтен
     [v] = detect_violations([t1, t2], world.certs)
     assert v.kind == CHAIN_BREAK and v.evidence == (t1, t2)
 
@@ -134,7 +134,7 @@ def test_honest_gap_is_not_violation(world):
 
 
 def test_gap_without_cumulative_growth_is_chain_break(world):
-    """Пропуск номера, чтобы не учитывать сделанные платежи: тратится больше предела."""
+    """Пропуск номера не позволяет потратить больше предела."""
     a, b, c = world.participant("A", spend_cap=10_000), world.participant("B"), world.participant("C")
     t1 = a.pay(b, 10_000)
     t3 = resign(t1, a.key, tx_id=uuid.uuid4(), payee_id=c.id, seq=3, prev_hash=t1.tx_hash)
@@ -143,7 +143,7 @@ def test_gap_without_cumulative_growth_is_chain_break(world):
 
 
 def test_first_known_seq_with_too_small_cumulative(world):
-    """Даже без ранних записей seq = 3 не может иметь cumulative = amount."""
+    """У платежа с номером 3 накопленная сумма не может быть равна его сумме."""
     a, b = world.participant("A"), world.participant("B")
     t1 = a.pay(b, 100)
     t3 = resign(t1, a.key, tx_id=uuid.uuid4(), seq=3, prev_hash=t1.tx_hash)
@@ -152,7 +152,7 @@ def test_first_known_seq_with_too_small_cumulative(world):
 
 
 def test_tx_id_reuse(world):
-    """Один tx_id у двух разных платежей: обе записи сохраняются, нарушение фиксируется."""
+    """Два разных платежа с одним tx_id сохраняются оба, нарушение фиксируется."""
     a, b, c = world.participant("A"), world.participant("B"), world.participant("C")
     t1, t2 = a.pay(b, 100), a.pay(c, 100)
     t2 = resign(t2, a.key, tx_id=t1.tx_id)
@@ -180,7 +180,7 @@ def test_double_spend_and_next_payment_continuing_one_branch(world):
     t2 = a.pay(b, 100)
     a.sent.pop()
     t2x = a.pay(c, 100)
-    t3 = a.pay(c, 100)  # продолжает t2x, разрыва нет
+    t3 = a.pay(c, 100)  # продолжает t2x, поэтому разрыва нет
     assert kinds(detect_violations([t1, t2, t2x, t3], world.certs)) == [(DOUBLE_SPEND, 2)]
 
 
@@ -200,7 +200,7 @@ def test_journal_chain_valid_and_resumable(world):
     assert entries[0].index == 0
     last = verify_journal_chain(entries)
     assert last == entries[-1].entry_hash
-    # Продолжение после подтвержденной записи 2 (sync_state узла).
+    # Проверка продолжается с записи, следующей за подтвержденной.
     assert verify_journal_chain(entries[3:], prev_entry_hash=entries[2].entry_hash, first_index=3) == last
 
 

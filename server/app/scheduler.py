@@ -1,25 +1,19 @@
-"""Планировщик узла: клиринг по расписанию и очистка вызовов (docs/10, пп. 4.1–4.3, В5, В8).
+"""Планировщик узла: клиринг по расписанию и удаление старых вызовов.
 
-Запускается отдельным процессом (контейнер scheduler, этап E4):
+Работает отдельным процессом:
 
     python -m app.scheduler
 
-Раз в CHECK_SECONDS секунд вызывается tick(now). Вся логика в tick, поэтому
-тесты вызывают его с поддельным временем.
-
 Правила:
-- слот — время, на которое назначен запуск по расписанию (Schedule.last_slot);
-- за слот проводится не больше одного сеанса: перед запуском узел ищет сеанс
-  с этим scheduled_for, а уникальный индекс не даст создать второй, даже если
-  планировщиков два;
-- если узел пропустил несколько слотов, берется только последний: один сеанс
-  исполнит все накопленные транзакции;
-- если исполнять нечего, сеанс не создается (В5); проверенный слот запоминается
-  в памяти, после перезапуска тот же слот проверяется еще раз, это безвредно;
-- при сбое транзакция сеанса откатывается, в журнал действий пишется
-  clearing_failed, попытка повторяется на следующих проверках, не больше
-  MAX_ATTEMPTS раз за слот;
-- раз в час удаляются вызовы, срок которых истек больше суток назад (В8).
+
+- Каждому времени запуска в расписании соответствует слот. За слот проводится не больше
+  одного клиринга, даже если запущено два планировщика: это гарантирует уникальный индекс
+  по scheduled_for.
+- Если узел был выключен и пропустил несколько слотов, проводится один клиринг за последний
+  из них. Он исполнит все накопленные транзакции.
+- Если исполнять нечего, клиринг не создается.
+- При сбое изменения отменяются, а попытка повторяется, но не больше MAX_ATTEMPTS раз за слот.
+- Раз в час удаляются вызовы, срок которых истек больше суток назад.
 """
 
 from __future__ import annotations
@@ -48,7 +42,7 @@ CLEANUP_EVERY = timedelta(hours=1)
 
 @dataclass
 class TickResult:
-    """Что сделала проверка: для журнала процесса и для тестов."""
+    """Результат одной проверки расписания."""
 
     action: str  # off, no_slot, checked, ran, done, empty, failed, gave_up
     slot: datetime | None = None
@@ -59,13 +53,16 @@ class TickResult:
 
 @dataclass
 class Scheduler:
+    """Проверяет расписание и запускает клиринг, когда наступает его время."""
+
     session_factory: sessionmaker[Session]
     tz: tzinfo
-    checked_slot: datetime | None = None  # последний слот, с которым все решено
+    checked_slot: datetime | None = None  # последний слот, который больше не нужно проверять
     attempts: dict[datetime, int] = field(default_factory=dict)
     last_cleanup: datetime | None = None
 
     def tick(self, now: datetime | None = None) -> TickResult:
+        """Выполняет одну проверку: клиринг, если он нужен, и удаление старых вызовов."""
         now = now or clock.now_dt()
         deleted = self._cleanup(now)
         result = self._clearing(now)
@@ -91,10 +88,10 @@ class Scheduler:
             with self.session_factory() as db:
                 outcome, run = clearing.run_scheduled(db, slot)
         except IntegrityError:
-            # Второй планировщик успел создать сеанс за этот слот.
+            # Другой планировщик уже провел клиринг за этот слот.
             self._settle(slot)
             return TickResult("done", slot)
-        except Exception as exc:  # noqa: BLE001 — любой сбой сеанса записывается и повторяется
+        except Exception as exc:  # noqa: BLE001 — любой сбой записывается
             return self._failed(slot, attempt, exc)
 
         self._settle(slot)
@@ -103,10 +100,12 @@ class Scheduler:
         return TickResult(outcome, slot, run.id if run else None)
 
     def _settle(self, slot: datetime) -> None:
+        """Отмечает, что слот обработан."""
         self.checked_slot = slot
         self.attempts = {s: n for s, n in self.attempts.items() if s > slot}
 
     def _failed(self, slot: datetime, attempt: int, exc: Exception) -> TickResult:
+        """Записывает сбой в журнал действий и решает, нужна ли еще одна попытка."""
         error = f"{type(exc).__name__}: {exc}"[:500]
         log.error("клиринг по расписанию за %s, попытка %s: %s", slot.isoformat(), attempt, error)
         self.attempts[slot] = attempt
@@ -114,7 +113,7 @@ class Scheduler:
             with self.session_factory() as db, db.begin():
                 audit.record(db, None, "clearing_failed", trigger="scheduled", slot=slot.isoformat(),
                              attempt=attempt, error=error)
-        except Exception:  # noqa: BLE001 — база недоступна: попытка все равно засчитана
+        except Exception:  # noqa: BLE001 — если база недоступна, попытка все равно засчитывается
             log.exception("не удалось записать clearing_failed")
         if attempt >= MAX_ATTEMPTS:
             self._settle(slot)
@@ -125,6 +124,7 @@ class Scheduler:
     # --- Очистка вызовов ------------------------------------------------------
 
     def _cleanup(self, now: datetime) -> int | None:
+        """Удаляет старые вызовы не чаще раза в час. Возвращает число удаленных."""
         if self.last_cleanup is not None and now - self.last_cleanup < CLEANUP_EVERY:
             return None
         try:
@@ -132,7 +132,7 @@ class Scheduler:
                 deleted = db.execute(
                     delete(m.Challenge).where(m.Challenge.expires_at < now - CHALLENGE_KEEP)
                 ).rowcount
-        except Exception:  # noqa: BLE001 — очистка не должна мешать клирингу
+        except Exception:  # noqa: BLE001 — ошибка очистки не должна мешать клирингу
             log.exception("очистка вызовов не удалась")
             return None
         self.last_cleanup = now
@@ -142,10 +142,11 @@ class Scheduler:
 
 
 def run_forever(scheduler: Scheduler, stop: threading.Event, every: float = CHECK_SECONDS) -> None:
+    """Проверяет расписание через равные промежутки, пока не получит сигнал остановки."""
     while not stop.is_set():
         try:
             scheduler.tick()
-        except Exception:  # noqa: BLE001 — процесс не должен падать из-за одной проверки
+        except Exception:  # noqa: BLE001 — одна неудачная проверка не должна останавливать процесс
             log.exception("проверка расписания не удалась")
         stop.wait(every)
 

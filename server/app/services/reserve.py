@@ -1,4 +1,4 @@
-"""Пополнение резерва клиентом со свободного счета (US-7)."""
+"""Пополнение резерва со свободного счета."""
 
 from __future__ import annotations
 
@@ -18,12 +18,14 @@ from .participants import check_amount
 
 @dataclass
 class TopUpResult:
+    """Результат пополнения резерва."""
+
     account: m.Account
     certificate: m.Certificate
 
 
 def top_up(db: Session, node_key: ec.EllipticCurvePrivateKey, participant_id: uuid.UUID, amount: int) -> TopUpResult:
-    """Перевести сумму со свободного счета в резерв и выдать сертификат с увеличенным пределом."""
+    """Переводит сумму со свободного счета в резерв и выдает новый сертификат."""
     check_amount(amount)
     with db.begin():
         participant = db.scalar(select(m.Participant).where(m.Participant.id == participant_id).with_for_update())

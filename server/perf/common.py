@@ -1,7 +1,7 @@
-"""Общее для замеров: подготовка пустой базы и приложения.
+"""Подготовка базы и приложения для замеров.
 
-Замеры удаляют все данные в указанной базе, поэтому адрес базы передается
-явно через BENCH_DATABASE_URL, и это не должна быть рабочая база узла.
+Замеры удаляют все данные в базе, поэтому ее адрес нужно явно указать в BENCH_DATABASE_URL.
+Рабочую базу узла использовать нельзя.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ def bench_url() -> str:
 
 
 def fresh_database(url: str) -> None:
+    """Удаляет все данные и создает схему заново."""
     from alembic import command
     from alembic.config import Config
 
@@ -41,6 +42,7 @@ def fresh_database(url: str) -> None:
 
 @contextmanager
 def timer(results: dict, name: str):
+    """Измеряет время выполнения блока и сохраняет его в results."""
     start = time.perf_counter()
     yield
     results[name] = time.perf_counter() - start

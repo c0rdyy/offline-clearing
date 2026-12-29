@@ -1,15 +1,9 @@
-"""Этап D1: сквозной сценарий на запущенном узле с программными клиентами.
-
-Повторяет пример из 04_Клиринг.md, раздел 3: A → B 500 ₽, B → C 300 ₽, C → A 200 ₽,
-A → C 100 ₽ при резервах A 1000 ₽, B 500 ₽, C 500 ₽ и пустых свободных счетах.
-Каждый платеж проходит как в приложении: QR-код получателя → подпись и запись
-в журнал плательщика → QR-код транзакции → 9 проверок и запись в журнал получателя.
-Синхронизируют обе стороны, затем администратор запускает клиринг, и остатки
-сверяются с ручным расчетом.
+"""Полный сценарий на запущенном узле: платежи без сети, синхронизация, клиринг, сверка.
 
     python -m acceptance.scenario --node http://127.0.0.1:8000 [--ca ca.crt] [--out d1.md]
 
-Перед сценарием запускается клиринг, чтобы в сеанс попали только платежи сценария.
+Платежи и резервы взяты из примера в docs/04_Клиринг.md, раздел 3. Перед сценарием проводится
+клиринг, чтобы в следующий сеанс попали только эти платежи.
 """
 
 from __future__ import annotations
@@ -28,7 +22,7 @@ RUB = 100
 def run(node_url: str, ca: str | None, password: str, tag: str | None = None) -> tuple[bool, str]:
     http = Http(node_url, ca)
     admin = Admin(http, "admin", password)
-    admin.run_clearing()  # исполнить чужие несинхронизированные платежи до сценария
+    admin.run_clearing()  # исполняем то, что накопилось до сценария
     tag = time.strftime("%H%M%S") if tag is None else tag
     out: list[str] = []
 
@@ -48,8 +42,8 @@ def run(node_url: str, ca: str | None, password: str, tag: str | None = None) ->
     plan = [(a, b, 500), (b, c, 300), (c, a, 200), (a, c, 100)]
     payments = []
     for i, (payer, payee, amount) in enumerate(plan, 1):
-        tx_qr = payer.pay(payee.payee_qr, amount * RUB)   # без сети
-        tx = payee.accept(tx_qr)                          # без сети
+        tx_qr = payer.pay(payee.payee_qr, amount * RUB)
+        tx = payee.accept(tx_qr)
         payments.append((payer.participant_id, payee.participant_id, amount * RUB))
         out.append(f"| {i} | {payer.name[3]} → {payee.name[3]} {amount} ₽ | {tx.seq} / {rub(tx.cumulative)} "
                    f"| пройдены, запись № {payee.journal[-1].index} | {len(tx_qr)} |")
@@ -73,7 +67,7 @@ def run(node_url: str, ca: str | None, password: str, tag: str | None = None) ->
     out.append(f"\n**Клиринг:** сеанс № {run_id}, 4 транзакции заменены {transfers} итоговыми переводами.\n")
     out.append(table)
 
-    # Отчет о клиринге приходит участникам при следующей синхронизации.
+    # Отчет о клиринге участники получают при следующей синхронизации.
     reports = []
     for dev in (a, b, c):
         [resp] = dev.sync_all()

@@ -1,4 +1,4 @@
-"""REST API для клиентов: /api/v1 (docs/07_Архитектура.md, раздел 5)."""
+"""REST API для клиентов, адреса начинаются с /api/v1."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ MAX_BODY = 1_000_000  # 500 записей журнала занимают ок�
 
 @router.get("/node")
 def node_info(request: Request, db: Session = Depends(get_db)) -> dict:
-    """Сведения об узле: открытый ключ, срок сертификата, время сервера."""
+    """Возвращает сведения об узле: открытый ключ, срок сертификата, время."""
     settings = request.app.state.settings
     return {
         "protocol_version": PROTOCOL_VERSION,
@@ -40,7 +40,7 @@ def node_info(request: Request, db: Session = Depends(get_db)) -> dict:
 
 
 def next_clearing_ts(request: Request, db: Session) -> int | None:
-    """Время следующего клиринга по расписанию (секунды Unix) или null, если расписание выключено."""
+    """Возвращает время следующего клиринга или None, если расписание выключено."""
     slot = node_settings.next_clearing_at(db, request.app.state.settings.node_tz, clock.now_dt())
     db.rollback()
     return clock.to_ts(slot) if slot else None
@@ -48,6 +48,7 @@ def next_clearing_ts(request: Request, db: Session) -> int | None:
 
 @router.post("/challenges", response_model=schemas.ChallengeOut)
 def create_challenge(db: Session = Depends(get_db)):
+    """Создает одноразовый вызов, которым клиент подпишет следующий запрос."""
     challenge = challenges.create(db)
     return schemas.ChallengeOut(
         challenge_id=challenge.id, nonce=challenge.nonce, expires_at=clock.to_ts(challenge.expires_at)
@@ -61,20 +62,28 @@ KEY_KINDS = ("payment", "sync")
 
 @dataclass
 class SignedRequest:
+    """Тело запроса и данные для проверки подписи."""
+
     body: bytes
     challenge_id: uuid.UUID
     signature: bytes
-    key: str = "payment"  # заголовок X-Key: каким ключом подписан запрос
+    key: str = "payment"  # каким ключом подписан запрос, заголовок X-Key
     sync_signature: bytes | None = None  # заголовок X-Sync-Signature
 
     def require_payment_key(self) -> None:
-        """Операция с деньгами подтверждается только ключом платежей (Face ID), угроза У19."""
+        """Проверяет, что запрос подписан ключом платежей.
+
+        Ключ синхронизации работает без Face ID, поэтому для операций с деньгами не подходит.
+        """
         if self.key != "payment":
             raise Forbidden("payment_key_required",
                             "Операцию нужно подтвердить ключом платежей (Face ID), ключ синхронизации для нее не подходит")
 
     def sync_proof(self, sync_public_key: bytes | None) -> tuple[bytes, bytes] | None:
-        """Пара для проверки X-Sync-Signature, если в теле передан ключ синхронизации."""
+        """Возвращает ключ синхронизации и подпись, которая доказывает владение им.
+
+        Подпись обязательна, если в теле передан ключ синхронизации, и запрещена без него.
+        """
         if sync_public_key is None:
             if self.sync_signature is not None:
                 raise ServiceError("unexpected_sync_signature",
@@ -86,6 +95,7 @@ class SignedRequest:
         return sync_public_key, self.sync_signature
 
     def parse(self, model):
+        """Разбирает тело запроса по схеме."""
         try:
             return model.model_validate_json(self.body)
         except ValidationError as exc:
@@ -95,11 +105,10 @@ class SignedRequest:
 
 
 async def signed_request(request: Request) -> SignedRequest:
-    """Тело запроса и заголовки подписи.
+    """Читает тело запроса и заголовки подписи.
 
-    X-Challenge-Id и X-Signature (Base64 r‖s) обязательны. X-Key выбирает ключ
-    для проверки: payment (по умолчанию, так работают приложения MVP) или sync.
-    X-Sync-Signature (Base64) доказывает владение ключом синхронизации.
+    X-Challenge-Id и X-Signature обязательны. X-Key указывает, каким ключом подписан запрос:
+    payment (по умолчанию) или sync. X-Sync-Signature доказывает владение ключом синхронизации.
     """
     body = await request.body()
     if len(body) > MAX_BODY:
@@ -132,6 +141,7 @@ def certificate_info(cert: Certificate) -> schemas.CertificateInfo:
 
 @router.post("/participants/register", response_model=schemas.RegisterOut)
 def register(request: Request, signed: SignedRequest = Depends(signed_request), db: Session = Depends(get_db)):
+    """Регистрирует участника по одноразовому коду."""
     signed.require_payment_key()
     data = signed.parse(schemas.RegisterIn)
     try:
@@ -140,8 +150,7 @@ def register(request: Request, signed: SignedRequest = Depends(signed_request), 
         raise ServiceError("invalid_public_key", "Открытый ключ имеет неверный формат") from exc
     if data.sync_public_key is not None:
         registration.check_sync_key_format(data.sync_public_key, data.public_key)
-    # Подпись новым ключом доказывает, что клиент владеет закрытым ключом;
-    # X-Sync-Signature доказывает то же для ключа синхронизации.
+    # Обе подписи доказывают, что у клиента есть закрытые части передаваемых ключей.
     challenges.consume(db, signed.challenge_id, data.public_key, signed.body, signed.signature,
                        sync_proof=signed.sync_proof(data.sync_public_key))
     node_key = request.app.state.settings.node_key
@@ -160,7 +169,7 @@ def register(request: Request, signed: SignedRequest = Depends(signed_request), 
 
 @router.post("/participants/sync-key", response_model=schemas.SyncKeyOut)
 def bind_sync_key(signed: SignedRequest = Depends(signed_request), db: Session = Depends(get_db)):
-    """Привязать или заменить ключ синхронизации (участники, зарегистрированные до обновления)."""
+    """Привязывает ключ синхронизации к участнику или заменяет прежний."""
     signed.require_payment_key()
     data = signed.parse(schemas.SyncKeyIn)
     public_key = sync_service.load_public_key(db, data.participant_id)
@@ -175,6 +184,7 @@ def bind_sync_key(signed: SignedRequest = Depends(signed_request), db: Session =
 
 @router.post("/sync")
 def sync(request: Request, signed: SignedRequest = Depends(signed_request), db: Session = Depends(get_db)):
+    """Принимает записи журнала. Возвращает квитанцию, сертификат и отчет о клиринге."""
     data = signed.parse(schemas.SyncIn)
     public_key = sync_service.load_public_key(db, data.participant_id, signed.key)
     challenges.consume(db, signed.challenge_id, public_key, signed.body, signed.signature)
@@ -210,6 +220,7 @@ def sync(request: Request, signed: SignedRequest = Depends(signed_request), db: 
 
 @router.post("/reserve/top-up", response_model=schemas.TopUpOut)
 def top_up(request: Request, signed: SignedRequest = Depends(signed_request), db: Session = Depends(get_db)):
+    """Переводит сумму со свободного счета в резерв и выдает новый сертификат."""
     signed.require_payment_key()
     data = signed.parse(schemas.TopUpIn)
     public_key = sync_service.load_public_key(db, data.participant_id)

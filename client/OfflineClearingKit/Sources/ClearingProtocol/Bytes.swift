@@ -136,6 +136,7 @@ public extension Data {
 public enum Base64URL {
     private static let alphabet = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
+    /// Кодирует данные.
     public static func encode(_ data: Data) -> String {
         data.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
@@ -143,6 +144,7 @@ public enum Base64URL {
             .replacingOccurrences(of: "=", with: "")
     }
 
+    /// Декодирует строку. Если в ней есть посторонние символы, бросает `FormatError`.
     public static func decode(_ text: String) throws -> Data {
         var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         while body.hasSuffix("=") { body.removeLast() }

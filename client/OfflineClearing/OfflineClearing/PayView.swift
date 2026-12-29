@@ -15,6 +15,7 @@ import ClientQR
 struct PayView: View {
     let profile: ParticipantProfile
 
+    /// Шаг оплаты.
     private enum Step: Equatable {
         case scan
         case amount(PayeeCode)

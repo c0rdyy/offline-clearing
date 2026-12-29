@@ -71,7 +71,7 @@ def test_limit_exceeded(world):
     with pytest.raises(PaymentError) as exc:
         a.pay(b, 4_001)
     assert exc.value.code == "limit_exceeded"
-    a.pay(b, 4_000)  # ровно до предела можно
+    a.pay(b, 4_000)  # ровно до предела
     assert available_limit(a.cert, a.last_tx) == 0
 
 

@@ -1,4 +1,4 @@
-"""B6: синхронизация журнала (US-6, T-7)."""
+"""Синхронизация журнала."""
 
 import base64
 import dataclasses
@@ -37,7 +37,7 @@ def test_sync_stores_and_issues_receipt_and_certificate(app, client, clock, db, 
     assert receipt.last_entry_hash == a.journal[-1].entry_hash
     assert receipt.issued_at == clock.now
 
-    # Новый сертификат: новый срок, тот же предел (клиринга еще не было).
+    # У нового сертификата новый срок и прежний предел: клиринга еще не было.
     assert a.cert.serial != old_cert.serial
     assert a.cert.valid_from == clock.now and a.cert.valid_until == clock.now + 7 * 86400
     assert a.cert.spend_cap == old_cert.spend_cap
@@ -74,13 +74,13 @@ def test_resending_same_batch_gives_same_result(app, client, clock, db):
 
 
 def test_resume_after_connection_loss(app, client, clock, db):
-    """Узел принял часть пакета, но ответ потерялся: клиент повторяет с начала."""
+    """Узел принял часть записей, но ответ потерялся. Клиент отправляет их снова."""
     a, b = registered_device(app, client, "A"), registered_device(app, client, "B")
     clock.advance(60)
     for _ in range(5):
         a.pay(b, 100, clock.now)
     assert a.sync(client, limit=3).json()["receipt"]["accepted_up_to_index"] == 2
-    a.synced_up_to = -1  # ответ не дошел до клиента
+    a.synced_up_to = -1  # клиент не получил ответ
     body = a.sync(client).json()
     assert body["stored"] == 2
     assert body["receipt"]["accepted_up_to_index"] == 4
@@ -129,7 +129,7 @@ def test_broken_entry_chain_rejects_batch(app, client, clock, db):
     clock.advance(60)
     for _ in range(3):
         a.pay(b, 100, clock.now)
-    del a.journal[1]  # удалена запись журнала: цепочка entry_hash рвется
+    del a.journal[1]  # запись удалена, цепочка хешей разорвана
     a.journal[1] = dataclasses.replace(a.journal[1], index=1)
     response = a.sync(client)
     assert response.status_code == 409
@@ -145,23 +145,23 @@ def test_invalid_signature_entry_rejected_without_blocking_others(app, client, c
     good = a.pay(b, 100, clock.now)
     bad = a.pay(b, 200, clock.now, record=False)
     forged = bytearray(bad.to_bytes())
-    forged[60] ^= 0xFF  # изменена сумма после подписи
+    forged[60] ^= 0xFF  # сумма изменена после подписи
     b.receive(good, a, clock.now)
     b.record("in", bytes(forged), clock.now, a.cert.to_bytes())
     body = b.sync(client).json()
     assert body["stored"] == 1
     assert body["rejected"] == [{"index": 1, "code": "transaction_signature", "message": "Подпись транзакции неверна"}]
-    assert body["receipt"]["accepted_up_to_index"] == 1  # журнал принят целиком
+    assert body["receipt"]["accepted_up_to_index"] == 1  # сам журнал принят целиком
     assert count_tx(db) == 1
     db.expire_all()
-    assert db.get(Participant, a.participant_id).status == ParticipantStatus.active  # плательщика не обвиняют
+    assert db.get(Participant, a.participant_id).status == ParticipantStatus.active  # не нарушитель
 
 
 def test_foreign_entry_rejected(app, client, clock):
     a, b, c = (registered_device(app, client, n) for n in "ABC")
     clock.advance(60)
     tx = a.pay(b, 100, clock.now)
-    c.receive(tx, a, clock.now)  # C выдает чужой платеж за входящий
+    c.receive(tx, a, clock.now)  # C выдает чужой платеж за свой
     body = c.sync(client).json()
     assert body["rejected"][0]["code"] == "not_own_entry"
     assert body["stored"] == 0
@@ -211,7 +211,7 @@ def test_suspended_participant_gets_no_certificate(app, client, clock, db):
     assert body["status"] == "suspended"
     assert "приостановлен" in body["status_message"]
     assert body["certificate"] is None
-    assert body["stored"] == 1  # входящий платеж все равно принят и пойдет в клиринг
+    assert body["stored"] == 1  # входящий платеж все равно принят
     assert db.scalar(select(func.count()).select_from(Certificate)) == certs_before
 
 

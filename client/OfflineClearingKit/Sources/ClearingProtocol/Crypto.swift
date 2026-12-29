@@ -84,6 +84,7 @@ public enum ProtocolCrypto {
         return verify(publicKey: key, message: message, signature: signature)
     }
 
+    /// Проверяет подпись r‖s уже разобранным открытым ключом.
     public static func verify(publicKey: P256.Signing.PublicKey, message: Data, signature: Data) -> Bool {
         guard signature.count == signatureSize else { return false }
         let r = signature.prefix(32), s = signature.suffix(32)

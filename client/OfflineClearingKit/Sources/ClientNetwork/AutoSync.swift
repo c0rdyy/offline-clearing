@@ -73,6 +73,7 @@ public enum AutoSyncErrorKind: Equatable, Sendable {
 /// Поэтому правила можно проверять тестами с поддельными часами.
 @MainActor
 public final class AutoSync {
+    /// Интервалы и паузы.
     public struct Config: Sendable {
         /// Наименьший промежуток между синхронизациями, если новых записей нет.
         public var minInterval: TimeInterval = 60
@@ -84,6 +85,7 @@ public final class AutoSync {
         public init() {}
     }
 
+    /// Состояние синхронизации.
     public struct State: Equatable, Sendable {
         /// Идет ли синхронизация.
         public var running = false

@@ -1,16 +1,16 @@
-"""Синхронизация журнала клиента (US-6, T-7; docs/07_Архитектура.md, раздел 5).
+"""Прием журнала участника.
 
-Порядок обработки пакета (все шаги в одной транзакции СУБД):
-1. Подпись запроса и вызов проверены до вызова sync() (challenges.consume).
-2. Пакет продолжает сохраненное состояние sync_state: номер и entry_hash.
-   Записи, уже принятые раньше (повтор после обрыва), пропускаются.
-3. Каждая новая запись проверяется: своя ли она, сертификат, подпись, срок.
-   Запись с ошибкой отклоняется без обвинения плательщика.
-4. Транзакция сохраняется, если такого тела еще нет (дубликаты — по body_hash).
-5. Проверяются нарушения у плательщиков новых транзакций (violations.py).
-6. Обновляется sync_state, выдается подписанная узлом квитанция.
-7. Активному участнику выдается сертификат с новым сроком; прикладывается
-   отчет о клиринге.
+Весь пакет обрабатывается в одной транзакции базы:
+
+1. Проверяется, что пакет продолжает уже принятый журнал. Повторно присланные записи
+   пропускаются.
+2. Каждая новая запись проверяется. Непринятая запись не считается нарушением плательщика.
+3. Новые транзакции сохраняются, повторы отбрасываются по хешу тела.
+4. У плательщиков новых транзакций ищутся нарушения.
+5. Выдается подписанная квитанция, а активному участнику еще и новый сертификат. К ответу
+   прикладывается отчет о клиринге.
+
+Подпись запроса проверяется раньше, в challenges.consume.
 """
 
 from __future__ import annotations
@@ -39,6 +39,8 @@ from .errors import Conflict, Forbidden, NotFound, ServiceError
 
 @dataclass
 class EntryData:
+    """Запись журнала из запроса."""
+
     index: int
     direction: str
     tx: bytes
@@ -49,6 +51,8 @@ class EntryData:
 
 @dataclass
 class RejectedEntry:
+    """Запись, которую узел не принял, и причина."""
+
     index: int
     code: str
     message: str
@@ -56,6 +60,8 @@ class RejectedEntry:
 
 @dataclass
 class SyncResult:
+    """Результат синхронизации."""
+
     participant: m.Participant
     receipt: SyncReceipt
     certificate: m.Certificate | None
@@ -70,14 +76,14 @@ SUSPENDED_MESSAGE = "Участник приостановлен: новый с�
 
 
 def load_public_key(db: Session, participant_id: uuid.UUID, key: str = "payment") -> bytes:
-    """Открытый ключ участника для проверки подписи запроса.
+    """Возвращает открытый ключ участника, которым проверяется подпись запроса.
 
-    key — заголовок X-Key: payment (ключ платежей) или sync (ключ синхронизации).
+    key принимает значения заголовка X-Key: payment или sync.
     """
     row = db.execute(
         select(m.Participant.public_key, m.Participant.sync_public_key).where(m.Participant.id == participant_id)
     ).one_or_none()
-    db.rollback()  # закрыть транзакцию чтения: операция откроет свою
+    db.rollback()  # завершаем чтение, чтобы операция могла открыть свою транзакцию
     if row is None:
         raise NotFound("participant_not_found", "Участник не найден")
     public_key, sync_public_key = row
@@ -99,13 +105,14 @@ def sync(
     entries: list[EntryData],
     known_clearing_run_id: int | None = None,
 ) -> SyncResult:
+    """Принимает пакет записей журнала участника."""
     _check_batch_shape(from_index, entries)
     node_public_key = crypto.public_key_bytes(node_key)
     now = clock.now_dt()
 
-    # Плательщики пакета: их строки блокируются вместе со своей, в порядке id.
-    # Так две синхронизации с транзакциями одного плательщика выполняются
-    # по очереди, и вторая видит транзакции первой при поиске нарушений.
+    # Строки всех плательщиков пакета блокируются вместе со строкой участника, всегда в порядке id.
+    # Единый порядок исключает взаимную блокировку, а две синхронизации с платежами одного
+    # плательщика идут по очереди, и вторая при поиске нарушений видит данные первой.
     payer_ids = _payers_in_batch(entries)
 
     with db.begin():
@@ -162,33 +169,35 @@ def sync(
     return result
 
 
-# --- Шаги ---------------------------------------------------------------------
+# --- Шаги обработки -------------------------------------------------------
 
 def _check_batch_shape(from_index: int, entries: list[EntryData]) -> None:
+    """Проверяет, что номера записей идут подряд."""
     for offset, entry in enumerate(entries):
         if entry.index != from_index + offset:
             raise ServiceError("invalid_batch", "Номера записей пакета должны идти подряд, начиная с from_index")
 
 
 def _payers_in_batch(entries: list[EntryData]) -> set[uuid.UUID]:
+    """Собирает идентификаторы плательщиков из всех записей пакета."""
     payers = set()
     for entry in entries:
         if len(entry.tx) > 33:
-            payers.add(uuid.UUID(bytes=entry.tx[17:33]))  # payer_id в двоичной записи
+            payers.add(uuid.UUID(bytes=entry.tx[17:33]))  # поле payer_id
     return payers
 
 
 def _new_entries(state: m.SyncState, from_index: int, entries: list[EntryData]) -> list[EntryData]:
-    """Отбросить записи, уже принятые раньше. Пакет обязан продолжать sync_state."""
+    """Отбрасывает уже принятые записи. Пакет должен продолжать принятый журнал."""
     expected = state.last_entry_index + 1
     if from_index > expected:
         raise Conflict("sync_gap", f"Узел ожидает записи начиная с номера {expected}", expected_from=expected)
     if from_index == expected:
         return entries
-    # Повтор после обрыва: пакет начинается с уже принятых записей.
+    # Клиент не получил прошлый ответ и прислал часть записей повторно.
     overlap = [e for e in entries if e.index == state.last_entry_index]
     if not overlap:
-        return []  # весь пакет уже принят раньше
+        return []  # все записи уже приняты
     if overlap[0].entry_hash != state.last_entry_hash:
         raise Conflict("journal_mismatch", "Журнал не совпадает с ранее принятым узлом",
                        expected_from=expected)
@@ -196,6 +205,7 @@ def _new_entries(state: m.SyncState, from_index: int, entries: list[EntryData]) 
 
 
 def _journal_entry(e: EntryData) -> JournalEntry:
+    """Переводит запись из запроса в тип протокола."""
     if len(e.tx) != 177 or len(e.entry_hash) != 32:
         raise JournalChainError(e.index, "неверный размер записи")
     return JournalEntry(e.index, e.direction, e.tx, e.recorded_at, e.entry_hash, e.payer_certificate)
@@ -204,7 +214,7 @@ def _journal_entry(e: EntryData) -> JournalEntry:
 def _check_entries(
     db: Session, participant: m.Participant, entries: list[EntryData], node_public_key: bytes, rejected: list
 ) -> list[tuple[Transaction, bytes]]:
-    """Проверить записи: своя ли транзакция, сертификат узла, подпись, срок."""
+    """Проверяет записи и возвращает принятые. Отклоненные добавляет в rejected."""
     cert_cache: dict[int, ProtoCertificate | None] = {}
     known_participants: set[uuid.UUID] = set()
     accepted = []
@@ -239,17 +249,20 @@ def _check_entries(
 
 
 def _certificate(db: Session, serial: int, node_public_key: bytes, cache: dict) -> ProtoCertificate | None:
-    """Сертификат берется из базы узла, а не из записи: узел доверяет только выданным им самим."""
+    """Возвращает сертификат из базы узла: доверять присланному участником нельзя."""
     if serial not in cache:
         row = db.get(m.Certificate, serial)
         cert = ProtoCertificate.from_bytes(row.raw) if row else None
-        # Подпись проверяется один раз на сертификат, а не на каждую запись.
+        # Подпись сертификата проверяется один раз, а не для каждой записи.
         cache[serial] = cert if cert and certificate_signature_valid(cert, node_public_key) else None
     return cache[serial]
 
 
 def _store(db: Session, accepted, submitted_by: uuid.UUID, now) -> tuple[int, int, list[Transaction]]:
-    """Сохранить новые транзакции. Дубликаты (то же тело) пропускаются базой."""
+    """Сохраняет новые транзакции, повторы пропускает.
+
+    Возвращает число сохраненных, число повторов и сами сохраненные транзакции.
+    """
     if not accepted:
         return 0, 0, []
     rows, seen_bodies = [], set()

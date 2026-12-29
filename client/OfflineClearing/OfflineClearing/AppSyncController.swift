@@ -4,6 +4,7 @@ import Observation
 import ClientJournal
 import ClientNetwork
 
+/// Причина, по которой синхронизация не началась.
 enum AppSyncError: Error, CustomStringConvertible {
     case notRegistered
     case keyMissing

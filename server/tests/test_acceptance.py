@@ -1,4 +1,4 @@
-"""Ручной расчет и разбор страниц в скриптах этапа D (server/acceptance)."""
+"""Ручной расчет клиринга и разбор страниц в скриптах server/acceptance."""
 
 import uuid
 
@@ -13,7 +13,7 @@ def row(pid, name, balance, reserved, cleared=0):
 
 
 def test_manual_calculation_matches_example_from_04():
-    """04_Клиринг.md, раздел 3: A → B 500, B → C 300, C → A 200, A → C 100."""
+    """Пример из docs/04_Клиринг.md, раздел 3."""
     a, b, c = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     before = {a: row(a, "A", 0, 1000), b: row(b, "B", 0, 500), c: row(c, "C", 0, 500)}
     pays = [(a, b, 500 * RUB), (b, c, 300 * RUB), (c, a, 200 * RUB), (a, c, 100 * RUB)]
@@ -24,7 +24,7 @@ def test_manual_calculation_matches_example_from_04():
 
 
 def test_violator_covered_by_reserve_balance_operator():
-    """04_Клиринг.md: резерв D 300, счет 50, два платежа по 300 → оператор 250."""
+    """Нарушитель заплатил больше, чем у него есть. Разницу покрывает оператор."""
     d, e, f = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     before = {d: row(d, "D", 50, 300), e: row(e, "E", 0, 0), f: row(f, "F", 0, 0)}
     x = manual_calculation(before, [(d, e, 300 * RUB), (d, f, 300 * RUB)])[d]

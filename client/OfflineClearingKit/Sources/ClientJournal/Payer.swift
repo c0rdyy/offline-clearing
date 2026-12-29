@@ -43,6 +43,7 @@ public protocol PayerStateStore: AnyObject {
     func save(_ state: PayerState)
 }
 
+/// Хранит состояние в памяти. Используется в тестах.
 public final class InMemoryPayerStateStore: PayerStateStore {
     private var state = PayerState()
     public init() {}

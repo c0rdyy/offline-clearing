@@ -1,4 +1,4 @@
-"""Изменение остатков счета вместе с записью в историю движения средств (T-9)."""
+"""Изменение остатков счета вместе с записью в историю движения средств."""
 
 from __future__ import annotations
 
@@ -23,10 +23,10 @@ def apply(
     tx_hash: bytes | None = None,
     admin_id: uuid.UUID | None = None,
 ) -> LedgerEntry:
-    """Изменить balance и reserved счета и записать проводку с остатками после нее.
+    """Изменяет остаток и резерв счета и записывает это в историю.
 
-    Счет должен быть заблокирован вызывающим (SELECT ... FOR UPDATE).
-    Ограничения базы не дают остаткам участника уйти в минус.
+    Счет должен быть уже заблокирован через SELECT ... FOR UPDATE. Уйти в минус участнику
+    не дают ограничения базы.
     """
     account.balance += balance_delta
     account.reserved += reserved_delta
@@ -46,10 +46,12 @@ def apply(
 
 
 def account_for_update(db: Session, participant_id: uuid.UUID) -> Account:
+    """Блокирует и возвращает счет участника."""
     return db.scalars(select(Account).where(Account.participant_id == participant_id).with_for_update()).one()
 
 
 def operator_account_for_update(db: Session) -> Account:
+    """Блокирует и возвращает счет оператора."""
     return db.scalars(
         select(Account).where(Account.kind == AccountKind.operator_compensation).with_for_update()
     ).one()

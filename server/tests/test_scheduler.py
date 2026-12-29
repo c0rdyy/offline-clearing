@@ -1,8 +1,6 @@
-"""E3: клиринг по расписанию и очистка вызовов (docs/10, пп. 4.2–4.3, В4, В5, В8).
+"""Клиринг по расписанию и удаление старых вызовов.
 
-Планировщик проверяется вызовами tick с поддельным временем: слоты интервала
-и времени суток, часовой пояс, повторная проверка, два планировщика сразу,
-пустой слот, простой узла, ручной запуск между слотами, сбой и повтор.
+Тесты вызывают tick с поддельным временем.
 """
 
 import threading
@@ -27,7 +25,7 @@ DAY = clock_module.to_dt(T0).astimezone(MSK).date() + timedelta(days=1)
 
 
 def msk(hhmm: str, day: int = 0) -> datetime:
-    """Время узла (Москва) в день DAY + day, как datetime UTC."""
+    """Переводит московское время в UTC. day задает сдвиг в днях от начального."""
     return datetime.combine(DAY + timedelta(days=day), time.fromisoformat(hhmm), tzinfo=MSK).astimezone(UTC)
 
 
@@ -67,7 +65,7 @@ def scheduler(app):
 
 
 def payment(client, clock, pair, amount: int = 1_000) -> None:
-    """A платит B без сети, B синхронизируется: на узле одна неисполненная транзакция."""
+    """A платит B без сети, затем B синхронизируется. На узле одна неисполненная транзакция."""
     a, b = pair
     tx = a.pay(b, amount, clock.now)
     b.receive(tx, a, clock.now)
@@ -132,7 +130,7 @@ def test_interval_slots():
 
 
 def test_interval_restarts_at_midnight():
-    """Интервал, не делящий сутки, отсчитывается заново от полуночи: 23:55, затем 00:00."""
+    """Если сутки не делятся на интервал, отсчет все равно начинается заново в полночь."""
     every7 = node_settings.parse_schedule("every:7")
     assert every7.last_slot(msk("23:58"), MSK) == msk("23:55")
     assert every7.next_slot(msk("23:58"), MSK) == msk("00:00", day=1)
@@ -153,7 +151,7 @@ def test_off_has_no_slots():
 
 
 def test_slots_follow_node_timezone():
-    """03:00 по Москве — 00:00 UTC; тот же текст расписания во Владивостоке — 17:00 UTC накануне."""
+    """Одно и то же расписание в разных часовых поясах дает разное время в UTC."""
     daily = node_settings.parse_schedule("daily:03:00")
     assert daily.last_slot(msk("12:00"), MSK).astimezone(UTC).time() == time(0, 0)
     assert daily.last_slot(msk("12:00"), ZoneInfo("Asia/Vladivostok")).astimezone(UTC).time() == time(17, 0)
@@ -196,13 +194,13 @@ def test_scheduled_run(app, client, clock, db, pair, scheduler):
 
 
 def test_repeated_tick_same_slot(app, client, clock, db, pair, scheduler):
-    """Повторная проверка того же слота и перезапуск планировщика не создают второй сеанс."""
+    """Повторная проверка слота и перезапуск планировщика не создают второй сеанс."""
     set_schedule(app, "every:30")
     at(clock, msk("12:10"))
     payment(client, clock, pair)
     at(clock, msk("12:30:10"))
     assert scheduler.tick().action == "ran"
-    payment(client, clock, pair)  # пришло после сеанса: ждет следующего слота
+    payment(client, clock, pair)  # пришло после сеанса и ждет следующего слота
     at(clock, msk("12:30:40"))
     assert scheduler.tick().action == "checked"
     restarted = Scheduler(app.state.session_factory, MSK)
@@ -214,7 +212,7 @@ def test_repeated_tick_same_slot(app, client, clock, db, pair, scheduler):
 
 
 def test_two_schedulers_at_once(app, client, clock, db, pair):
-    """Два планировщика проверяют один слот одновременно: сеанс один."""
+    """Два планировщика одновременно проверяют один слот, но сеанс один."""
     set_schedule(app, "every:5")
     at(clock, msk("12:01"))
     payment(client, clock, pair)
@@ -237,7 +235,7 @@ def test_two_schedulers_at_once(app, client, clock, db, pair):
 
 
 def test_slot_before_enabling_is_not_missed(app, client, clock, db, pair, scheduler):
-    """Расписание включили в 12:01: слот 12:00 прошел до включения, первый сеанс в 12:05."""
+    """Расписание включили в 12:01, поэтому слот 12:00 не считается пропущенным."""
     at(clock, msk("11:50"))
     payment(client, clock, pair)
     at(clock, msk("12:01"))
@@ -264,7 +262,7 @@ def test_empty_slot_creates_no_run(app, client, clock, db, pair, scheduler):
 
 
 def test_one_run_after_downtime(app, client, clock, db, pair, scheduler):
-    """Узел простоял час: за пропущенные слоты проводится один сеанс, за последний."""
+    """После часа простоя проводится один сеанс за последний слот."""
     set_schedule(app, "every:5")
     at(clock, msk("12:01"))
     payment(client, clock, pair)
@@ -278,7 +276,7 @@ def test_one_run_after_downtime(app, client, clock, db, pair, scheduler):
 
 
 def test_daily_run_after_downtime(app, client, clock, db, pair, scheduler):
-    """Ежедневный клиринг в 03:00, узел включили в 09:40: сеанс за слот 03:00 проходит сразу."""
+    """Узел был выключен в 03:00 и включен в 09:40. Сеанс проводится сразу."""
     set_schedule(app, "daily:03:00")
     at(clock, msk("23:00", day=-1))
     payment(client, clock, pair)
@@ -289,7 +287,7 @@ def test_daily_run_after_downtime(app, client, clock, db, pair, scheduler):
 
 
 def test_manual_run_between_slots(app, client, clock, db, pair, scheduler):
-    """Ручной запуск между слотами разрешен; следующий слот исполняет только новое."""
+    """После ручного запуска следующий слот исполняет только новые транзакции."""
     set_schedule(app, "every:30")
     at(clock, msk("12:10"))
     payment(client, clock, pair)
@@ -310,7 +308,7 @@ def test_manual_run_between_slots(app, client, clock, db, pair, scheduler):
 
 
 def test_failure_then_retry(app, client, clock, db, pair, scheduler, monkeypatch):
-    """Сбой откатывает сеанс целиком, пишется clearing_failed, следующая проверка повторяет."""
+    """При сбое изменения отменяются, а следующая проверка повторяет попытку."""
     set_schedule(app, "every:5")
     at(clock, msk("12:01"))
     payment(client, clock, pair)
@@ -357,7 +355,7 @@ def test_gives_up_after_three_attempts(app, client, clock, db, pair, scheduler, 
     assert len(audit_actions(db, "clearing_failed")) == MAX_ATTEMPTS
     monkeypatch.setattr(clearing, "_positions", real_positions)
     at(clock, msk("12:10:01"))
-    assert scheduler.tick().action == "ran"  # следующий слот исполняет накопленное
+    assert scheduler.tick().action == "ran"  # следующий слот исполняет все накопленное
     assert uncleared(db) == 0
 
 
@@ -368,7 +366,7 @@ def test_cleanup_old_challenges(app, client, clock, db, scheduler):
     old = client.post("/api/v1/challenges").json()["challenge_id"]
     at(clock, msk("12:00"))
     fresh = client.post("/api/v1/challenges").json()["challenge_id"]
-    at(clock, msk("10:03", day=1))  # старому вызову больше суток с конца срока, свежему меньше
+    at(clock, msk("10:03", day=1))  # срок старого вызова истек больше суток назад, свежего меньше
     assert scheduler.tick().challenges_deleted == 1
     db.expire_all()
     assert {str(c.id) for c in db.scalars(select(m.Challenge))} == {fresh}

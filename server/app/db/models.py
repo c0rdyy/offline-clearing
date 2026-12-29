@@ -1,14 +1,6 @@
-"""Модели SQLAlchemy (docs/07_Архитектура.md, раздел 4).
+"""Модели базы данных.
 
-Суммы хранятся в копейках (bigint), время в timestamptz, двоичные записи в bytea.
-Уточнения по итогам проверки этапа A:
-- дубликаты транзакций исключаются по хешу тела (body_hash, уникальный),
-  а не по tx_id: один tx_id у двух разных платежей — нарушение tx_id_reuse;
-- номер сертификата serial уникален по всей базе (первичный ключ),
-  потому что узел ищет сертификат по нему;
-- транзакция может входить в несколько нарушений (например, повторное
-  расходование и разрыв цепочки), поэтому вместо поля violation_id
-  используется таблица связей violation_transactions.
+Суммы хранятся в копейках (bigint), время в timestamptz, двоичные данные в bytea.
 """
 
 from __future__ import annotations
@@ -36,7 +28,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-# Единые имена ограничений, чтобы миграции Alembic были воспроизводимы.
+# Единые имена ограничений нужны, чтобы миграции могли на них ссылаться.
 NAMING = {
     "ix": "ix_%(column_0_label)s",
     "uq": "uq_%(table_name)s_%(column_0_name)s",
@@ -47,6 +39,8 @@ NAMING = {
 
 
 class Base(DeclarativeBase):
+    """Общий класс моделей."""
+
     metadata = MetaData(naming_convention=NAMING)
 
 
@@ -60,24 +54,30 @@ Timestamp = DateTime(timezone=True)
 # --- Перечисления --------------------------------------------------------
 
 class ClearingTrigger(str, enum.Enum):
-    """Источник сеанса клиринга (docs/10_Автосинхронизация_и_клиринг.md, п. 4.3)."""
+    """Как запущен клиринг: администратором или по расписанию."""
 
     manual = "manual"
     scheduled = "scheduled"
 
 
 class ParticipantStatus(str, enum.Enum):
+    """Состояние участника."""
+
     pending = "pending"
     active = "active"
     suspended = "suspended"
 
 
 class AccountKind(str, enum.Enum):
+    """Вид счета: участника или оператора, который возмещает потери от нарушений."""
+
     participant = "participant"
     operator_compensation = "operator_compensation"
 
 
 class ViolationKind(str, enum.Enum):
+    """Вид нарушения."""
+
     double_spend = "double_spend"
     chain_break = "chain_break"
     cap_exceeded = "cap_exceeded"
@@ -85,6 +85,8 @@ class ViolationKind(str, enum.Enum):
 
 
 class LedgerKind(str, enum.Enum):
+    """Вид движения средств."""
+
     deposit = "deposit"
     reserve = "reserve"
     clearing_debit = "clearing_debit"
@@ -96,6 +98,8 @@ class LedgerKind(str, enum.Enum):
 # --- Участники и счета ---------------------------------------------------
 
 class Participant(Base):
+    """Участник расчетов."""
+
     __tablename__ = "participants"
     __table_args__ = (
         CheckConstraint("octet_length(public_key) = 65", name="public_key_size"),
@@ -107,8 +111,7 @@ class Participant(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(Text)
     public_key: Mapped[bytes | None] = mapped_column(LargeBinary, unique=True)
-    # Ключ синхронизации: подписывает служебные запросы к узлу без Face ID,
-    # денежные операции им не принимаются (docs/10, п. 2.3). NULL — ключ еще не привязан.
+    # Подписывает только запросы синхронизации. NULL, если ключ не привязан.
     sync_public_key: Mapped[bytes | None] = mapped_column(LargeBinary, unique=True)
     status: Mapped[ParticipantStatus] = mapped_column(
         _enum(ParticipantStatus, "participant_status"), default=ParticipantStatus.pending
@@ -120,11 +123,13 @@ class Participant(Base):
 
 
 class Account(Base):
+    """Счет: свободный остаток и резерв под платежи без сети."""
+
     __tablename__ = "accounts"
     __table_args__ = (
         CheckConstraint("reserved >= 0", name="reserved_nonnegative"),
         CheckConstraint("cleared_paid >= 0", name="cleared_paid_nonnegative"),
-        # Счет возмещения оператора может уйти в минус: это выплаты за нарушителей.
+        # Счет оператора может уйти в минус, потому что с него возмещаются потери.
         CheckConstraint("kind = 'operator_compensation' OR balance >= 0", name="balance_nonnegative"),
         CheckConstraint("(kind = 'participant') = (participant_id IS NOT NULL)", name="owner_matches_kind"),
         Index("uq_accounts_single_operator", "kind", unique=True,
@@ -146,6 +151,8 @@ certificate_serial_seq = Sequence("certificates_serial_seq", start=1)
 
 
 class Certificate(Base):
+    """Сертификат, выданный участнику."""
+
     __tablename__ = "certificates"
     __table_args__ = (
         CheckConstraint("serial >= 1", name="serial_positive"),
@@ -154,7 +161,7 @@ class Certificate(Base):
         CheckConstraint("valid_until > valid_from", name="validity_order"),
     )
 
-    # serial — первичный ключ: номер уникален по всей базе, узел ищет сертификат по нему.
+    # Номер уникален среди всех сертификатов узла: по нему ищется сертификат транзакции.
     serial: Mapped[int] = mapped_column(Integer, certificate_serial_seq, primary_key=True)
     participant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("participants.id"), index=True)
     spend_cap: Mapped[int] = mapped_column(BigInteger)
@@ -165,6 +172,8 @@ class Certificate(Base):
 
 
 class Transaction(Base):
+    """Транзакция, полученная узлом при синхронизации."""
+
     __tablename__ = "transactions"
     __table_args__ = (
         CheckConstraint("octet_length(tx_hash) = 32", name="tx_hash_size"),
@@ -172,14 +181,15 @@ class Transaction(Base):
         CheckConstraint("octet_length(raw) = 177", name="raw_size"),
         CheckConstraint("amount > 0 AND amount <= cumulative", name="amount_valid"),
         CheckConstraint("seq >= 1", name="seq_positive"),
-        # Не уникальный: при повторном расходовании хранятся обе транзакции как доказательство.
+        # Индекс не уникален: при двойном расходовании сохраняются обе транзакции.
         Index("ix_transactions_payer_seq", "payer_id", "seq"),
         Index("ix_transactions_uncleared", "cleared_run_id", postgresql_where=text("cleared_run_id IS NULL")),
     )
 
     tx_hash: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
-    # SHA-256 тела без подписи. Уникален: одно тело — одна транзакция,
-    # даже если плательщик подписал его дважды (подпись ECDSA случайна).
+    # Хеш тела без подписи. Одно тело означает одну транзакцию, даже если плательщик
+    # подписал его дважды. По tx_id повторы искать нельзя: один tx_id у двух разных
+    # платежей считается нарушением.
     body_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
     tx_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
     payer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("participants.id"))
@@ -197,10 +207,12 @@ class Transaction(Base):
 
 
 class SyncState(Base):
+    """До какого места узел принял журнал участника."""
+
     __tablename__ = "sync_state"
 
     participant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("participants.id"), primary_key=True)
-    # −1 — записей еще не принято, следующая ожидается с номером 0.
+    # Значение −1 означает, что записей еще не было и первой ожидается запись 0.
     last_entry_index: Mapped[int] = mapped_column(BigInteger, default=-1)
     last_entry_hash: Mapped[bytes] = mapped_column(LargeBinary, default=bytes(32))
     last_synced_at: Mapped[datetime | None] = mapped_column(Timestamp)
@@ -209,6 +221,8 @@ class SyncState(Base):
 # --- Нарушения и задолженности -------------------------------------------
 
 class Violation(Base):
+    """Нарушение, найденное при проверке цепочки платежей."""
+
     __tablename__ = "violations"
     __table_args__ = (Index("uq_violations_kind_seq", "participant_id", "kind", "seq", unique=True),)
 
@@ -224,7 +238,10 @@ class Violation(Base):
 
 
 class ViolationTransaction(Base):
-    """Подписанные транзакции — доказательство нарушения."""
+    """Подписанная транзакция, которая доказывает нарушение.
+
+    Одна транзакция может доказывать несколько нарушений.
+    """
 
     __tablename__ = "violation_transactions"
 
@@ -233,6 +250,8 @@ class ViolationTransaction(Base):
 
 
 class Debt(Base):
+    """Долг участника перед оператором."""
+
     __tablename__ = "debts"
     __table_args__ = (CheckConstraint("amount > 0", name="amount_positive"),)
 
@@ -247,10 +266,12 @@ class Debt(Base):
 # --- Клиринг ---------------------------------------------------------------
 
 class ClearingRun(Base):
+    """Сеанс клиринга."""
+
     __tablename__ = "clearing_runs"
     __table_args__ = (
-        # У сеанса по расписанию есть слот, у ручного нет; уникальный слот не дает
-        # провести два сеанса за одно время расписания (docs/10, п. 4.3).
+        # Слот есть только у сеанса по расписанию. Он уникален, поэтому провести два сеанса
+        # за одно и то же время нельзя.
         CheckConstraint("(trigger = 'scheduled') = (scheduled_for IS NOT NULL)", name="scheduled_has_slot"),
     )
 
@@ -268,6 +289,8 @@ class ClearingRun(Base):
 
 
 class ClearingPosition(Base):
+    """Позиция участника в сеансе: сколько он заплатил и получил."""
+
     __tablename__ = "clearing_positions"
     __table_args__ = (CheckConstraint("net = received - paid", name="net_consistent"),)
 
@@ -279,6 +302,8 @@ class ClearingPosition(Base):
 
 
 class ClearingTransfer(Base):
+    """Итоговый перевод от одного участника другому."""
+
     __tablename__ = "clearing_transfers"
     __table_args__ = (CheckConstraint("amount > 0", name="amount_positive"),)
 
@@ -290,7 +315,7 @@ class ClearingTransfer(Base):
 
 
 class LedgerEntry(Base):
-    """История движения средств: по ней восстанавливаются остатки счетов."""
+    """Запись истории движения средств. По ним можно восстановить остатки счетов."""
 
     __tablename__ = "ledger_entries"
     __table_args__ = (CheckConstraint("amount > 0", name="amount_positive"),)
@@ -310,6 +335,8 @@ class LedgerEntry(Base):
 # --- Вызовы, администраторы, настройки -----------------------------------
 
 class Challenge(Base):
+    """Одноразовый вызов для подписи запроса."""
+
     __tablename__ = "challenges"
     __table_args__ = (CheckConstraint("octet_length(nonce) = 32", name="nonce_size"),)
 
@@ -320,6 +347,8 @@ class Challenge(Base):
 
 
 class Admin(Base):
+    """Администратор узла."""
+
     __tablename__ = "admins"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -331,6 +360,8 @@ class Admin(Base):
 
 
 class AdminAuditLog(Base):
+    """Запись журнала действий администратора."""
+
     __tablename__ = "admin_audit_log"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -341,6 +372,8 @@ class AdminAuditLog(Base):
 
 
 class Setting(Base):
+    """Настройка узла."""
+
     __tablename__ = "settings"
 
     key: Mapped[str] = mapped_column(Text, primary_key=True)

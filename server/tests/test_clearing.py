@@ -1,4 +1,4 @@
-"""B8: клиринг на примерах из docs/04_Клиринг.md (US-11, T-8)."""
+"""Клиринг на примерах из docs/04_Клиринг.md."""
 
 from sqlalchemy import func, select
 
@@ -26,7 +26,7 @@ def run(app, admin_id=None):
 
 
 def three_participants(app, client, clock):
-    """Раздел 2.5: резервы A 1000, B 500, C 500 ₽, свободные счета пусты."""
+    """Участники из примера: резервы 1000, 500 и 500 ₽, свободный остаток пуст."""
     a = registered_device(app, client, "A", deposit=1000 * RUB, reserve=1000 * RUB)
     b = registered_device(app, client, "B", deposit=500 * RUB, reserve=500 * RUB)
     c = registered_device(app, client, "C", deposit=500 * RUB, reserve=500 * RUB)
@@ -51,29 +51,29 @@ def test_example_three_participants(app, client, clock, db):
         assert (p.paid, p.received, p.net) == (paid * RUB, received * RUB, net * RUB)
     assert sum(p.net for p in positions.values()) == 0
 
-    # Резерв после, счет после, исполненные платежи.
+    # Для каждого участника: резерв, свободный остаток, исполненные платежи.
     assert accounts(db, a, b, c) == {
         "A": (0, 600 * RUB, 600 * RUB),
         "B": (200 * RUB, 500 * RUB, 300 * RUB),
         "C": (200 * RUB, 500 * RUB, 200 * RUB),
     }
-    # Предел после: A 1200, B 800, C 700 — сертификат при следующей синхронизации.
+    # Новые пределы участники получают вместе с сертификатом при следующей синхронизации.
     for device, cap in ((a, 1200), (b, 800), (c, 700)):
         device.sync(client)
         assert device.cert.spend_cap == cap * RUB
 
-    # Перечень итоговых переводов: A → B 200, A → C 200.
+    # Итоговые переводы: A должен по 200 ₽ участникам B и C.
     got = {(t.debtor_id, t.creditor_id, t.amount) for t in db.scalars(select(m.ClearingTransfer))}
     assert got == {(a.participant_id, b.participant_id, 200 * RUB), (a.participant_id, c.participant_id, 200 * RUB)}
 
-    # Одна проводка на участника.
+    # На каждого участника приходится одна проводка.
     kinds = [(e.kind, e.amount) for e in db.scalars(select(m.LedgerEntry).where(m.LedgerEntry.run_id == result.id))]
     assert sorted(kinds) == sorted([(m.LedgerKind.clearing_debit, 400 * RUB), (m.LedgerKind.clearing_credit, 200 * RUB),
                                     (m.LedgerKind.clearing_credit, 200 * RUB)])
 
 
 def test_violator_covered_by_reserve_balance_and_operator(app, client, clock, db):
-    """Раздел 3: у D резерв 300 ₽ и 50 ₽ на счете, по 300 ₽ получателям E и F с одним номером."""
+    """У нарушителя 350 ₽, а заплатил он дважды по 300 ₽ платежами с одним номером."""
     d = registered_device(app, client, "D", deposit=350 * RUB, reserve=300 * RUB)
     e, f = registered_device(app, client, "E"), registered_device(app, client, "F")
     before = accounts(db, e, f)
@@ -86,10 +86,10 @@ def test_violator_covered_by_reserve_balance_and_operator(app, client, clock, db
     f.sync(client)
 
     result = run(app)
-    assert result.tx_count == 2  # исполняются все транзакции нарушителя
+    assert result.tx_count == 2  # исполняются и платежи нарушителя
     after = accounts(db, d, e, f)
     assert after["D"][:2] == (0, 0)
-    assert after["E"][0] == before["E"][0] + 300 * RUB  # получатели получают средства полностью
+    assert after["E"][0] == before["E"][0] + 300 * RUB  # получатель получает деньги полностью
     assert after["F"][0] == before["F"][0] + 300 * RUB
 
     v = db.scalar(select(m.Violation))
@@ -107,7 +107,7 @@ def test_each_transaction_cleared_once(app, client, clock, db):
     first = run(app)
     second = run(app)
     assert (first.tx_count, second.tx_count) == (4, 0)
-    # Транзакции, синхронизированные позже, входят в следующий сеанс.
+    # Транзакция пришла позже, поэтому войдет в следующий сеанс.
     clock.advance(60)
     tx = a.pay(b, 10 * RUB, clock.now)
     a.sync(client)
@@ -143,8 +143,8 @@ def test_client_receives_clearing_report(app, client, clock, db):
     assert (report["paid"], report["received"], report["net"]) == (300 * RUB, 500 * RUB, 200 * RUB)
     assert report["transfers"] == [{"debtor_id": str(a.participant_id), "creditor_id": str(b.participant_id), "amount": 200 * RUB}]
     assert (report["balance"], report["reserved"]) == (200 * RUB, 500 * RUB)
-    assert len(report["cleared_tx_hashes"]) == 2  # B → C и A → B
-    # Клиент сообщает, что уже знает этот сеанс: список исполненных пуст.
+    assert len(report["cleared_tx_hashes"]) == 2  # платежи от A к B и от B к C
+    # Клиент сообщает, что этот сеанс ему известен, и новых исполненных транзакций нет.
     again = b.sync(client, known_clearing_run_id=result.id).json()["clearing_report"]
     assert again["cleared_tx_hashes"] == []
 

@@ -1,4 +1,4 @@
-"""Настройки узла в таблице settings (US-13): срок сертификатов и расписание клиринга."""
+"""Настройки узла: срок действия сертификатов и расписание клиринга."""
 
 from __future__ import annotations
 
@@ -17,12 +17,13 @@ MAX_VALIDITY_DAYS = 90
 
 
 def cert_validity_days(db: Session) -> int:
+    """Возвращает срок действия новых сертификатов в днях."""
     setting = db.get(Setting, CERT_VALIDITY_DAYS)
     return int(setting.value) if setting else DEFAULT_VALIDITY_DAYS
 
 
 def set_cert_validity_days(db: Session, admin_id, days: int) -> None:
-    """Срок действия сертификатов, выдаваемых при синхронизации (US-13). Уже выданные не меняются."""
+    """Изменяет срок действия новых сертификатов. На уже выданные это не влияет."""
     from . import audit
     from .errors import ServiceError
 
@@ -38,24 +39,28 @@ def set_cert_validity_days(db: Session, admin_id, days: int) -> None:
         audit.record(db, admin_id, "settings_changed", key=CERT_VALIDITY_DAYS, old=old, new=days)
 
 
-# --- Расписание клиринга (docs/10, пп. 4.2–4.3) --------------------------------
+# --- Расписание клиринга --------------------------------------------------
 
 CLEARING_SCHEDULE = "clearing_schedule"
-CLEARING_SCHEDULE_SINCE = "clearing_schedule_since"  # время изменения расписания, секунды Unix
+CLEARING_SCHEDULE_SINCE = "clearing_schedule_since"  # когда расписание изменили, секунды Unix
 MIN_INTERVAL, MAX_INTERVAL = 5, 1440
 MAX_DAILY_TIMES = 24
 
 
 @dataclass(frozen=True)
 class Schedule:
-    """Расписание клиринга во времени узла (NODE_TZ).
+    """Расписание клиринга по местному времени узла.
 
-    kind: off — только ручной запуск (как в MVP); every — каждые minutes минут,
-    отсчет заново от полуночи каждых суток; daily — в указанные времена суток.
-    Хранится в settings строкой: off, every:30, daily:03:00,15:00.
-    since — когда расписание задано: слоты раньше этого времени не считаются
-    пропущенными, иначе включение расписания сразу запускало бы сеанс за
-    слот, который прошел до включения.
+    Виды расписания:
+
+    - off: клиринг запускает только администратор;
+    - every: каждые minutes минут, отсчет начинается заново в полночь;
+    - daily: каждый день в указанное время.
+
+    В базе хранится строкой, например off, every:30 или daily:03:00,15:00.
+
+    since содержит время, когда расписание задали. Более ранние слоты не считаются пропущенными,
+    иначе включение расписания сразу запускало бы клиринг.
     """
 
     kind: str = "off"
@@ -65,6 +70,7 @@ class Schedule:
 
     @property
     def text(self) -> str:
+        """Расписание в том виде, в котором хранится в базе."""
         if self.kind == "every":
             return f"every:{self.minutes}"
         if self.kind == "daily":
@@ -73,6 +79,7 @@ class Schedule:
 
     @property
     def human(self) -> str:
+        """Описание расписания для администратора."""
         if self.kind == "every":
             return f"каждые {self.minutes} мин"
         if self.kind == "daily":
@@ -80,6 +87,7 @@ class Schedule:
         return "выключено"
 
     def _day_slots(self, day: date, tz: tzinfo) -> list[datetime]:
+        """Возвращает все слоты указанного дня в UTC."""
         if self.kind == "every":
             wall = [time(m // 60, m % 60) for m in range(0, 1440, self.minutes)]
         elif self.kind == "daily":
@@ -89,6 +97,7 @@ class Schedule:
         return [datetime.combine(day, t, tzinfo=tz).astimezone(timezone.utc) for t in wall]
 
     def _around(self, now: datetime, tz: tzinfo) -> list[datetime]:
+        """Возвращает слоты за вчера, сегодня и завтра."""
         today = now.astimezone(tz).date()
         slots = []
         for shift in (-1, 0, 1):
@@ -96,18 +105,18 @@ class Schedule:
         return sorted(set(slots))
 
     def last_slot(self, now: datetime, tz: tzinfo) -> datetime | None:
-        """Последний слот, время которого уже наступило (now — время UTC с часовым поясом)."""
+        """Возвращает последний наступивший слот или None."""
         past = [s for s in self._around(now, tz) if s <= now and (self.since is None or s >= self.since)]
         return past[-1] if past else None
 
     def next_slot(self, now: datetime, tz: tzinfo) -> datetime | None:
-        """Ближайший слот позже now."""
+        """Возвращает ближайший будущий слот или None."""
         future = [s for s in self._around(now, tz) if s > now]
         return future[0] if future else None
 
 
 def parse_schedule(text: str) -> Schedule:
-    """Разобрать и проверить строку расписания; при ошибке ServiceError invalid_schedule."""
+    """Разбирает строку расписания. Если она неверна, выбрасывает ServiceError."""
     from .errors import ServiceError
 
     def bad(message: str) -> ServiceError:
@@ -136,7 +145,7 @@ def parse_schedule(text: str) -> Schedule:
 
 
 def clearing_schedule(db: Session) -> Schedule:
-    """Текущее расписание; по умолчанию выключено (решение В4)."""
+    """Возвращает текущее расписание. По умолчанию оно выключено."""
     setting = db.get(Setting, CLEARING_SCHEDULE)
     if setting is None:
         return Schedule()
@@ -146,7 +155,7 @@ def clearing_schedule(db: Session) -> Schedule:
 
 
 def set_clearing_schedule(db: Session, admin_id, text: str) -> Schedule:
-    """Изменить расписание клиринга; изменение пишется в журнал действий (settings_changed)."""
+    """Изменяет расписание клиринга и записывает это в журнал действий."""
     from . import audit
 
     schedule = parse_schedule(text)
@@ -167,5 +176,5 @@ def set_clearing_schedule(db: Session, admin_id, text: str) -> Schedule:
 
 
 def next_clearing_at(db: Session, tz: tzinfo, now: datetime) -> datetime | None:
-    """Время следующего запуска по расписанию или None, если расписание выключено (docs/10, п. 4.5)."""
+    """Возвращает время следующего клиринга или None, если расписание выключено."""
     return clearing_schedule(db).next_slot(now, tz)

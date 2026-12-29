@@ -1,4 +1,4 @@
-# Образ узла. Собирается из корня репозитория: сервер импортирует пакет protocol.
+# Образ узла. Собирается из корня репозитория, потому что узлу нужен пакет protocol.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/srv:/srv/server

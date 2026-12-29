@@ -6,6 +6,7 @@ import ClearingProtocol
 /// Разбирает известный QR-код и проверяет пробный платеж, подписанный программным ключом.
 /// Полный набор проверок выполняют тесты пакета OfflineClearingKit.
 enum SelfCheck {
+    /// Результат одной проверки.
     struct Result: Identifiable {
         let id = UUID()
         let title: String

@@ -4,6 +4,7 @@ import ClearingProtocol
 
 /// Уведомление для пользователя.
 public struct Notice: Equatable, Sendable {
+    /// Вид уведомления.
     public enum Kind: String, Sendable {
         case cleared
         case suspended

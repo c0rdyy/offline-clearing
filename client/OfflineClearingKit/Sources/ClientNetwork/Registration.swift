@@ -33,6 +33,7 @@ public struct ParticipantProfile: Codable, Equatable, Sendable {
     /// Привязан ли к участнику ключ синхронизации.
     public var syncKeyEnabled: Bool { syncPublicKey != nil }
 
+    /// Разобранный сертификат участника.
     public func parsedCertificate() throws -> Certificate { try Certificate(bytes: certificate) }
 }
 

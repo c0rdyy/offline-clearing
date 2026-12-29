@@ -6,6 +6,7 @@ import ClearingProtocol
 /// Камера видит один и тот же код много кадров подряд, и рядом могут быть посторонние коды.
 /// Фильтр пропускает только коды нужного вида и не повторяет одну и ту же подсказку.
 public struct QRScanFilter {
+    /// Результат проверки кадра.
     public enum Outcome: Equatable {
         /// Найден нужный код, сканирование можно завершить.
         case accepted(QRContent.Scanned, text: String)

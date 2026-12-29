@@ -30,7 +30,7 @@ def test_empty_journal_receipt():
 def test_tampered_receipt_rejected():
     node_key = crypto.generate_private_key()
     raw = bytearray(make(node_key).to_bytes())
-    raw[25] ^= 1  # entry_count
+    raw[25] ^= 1  # байт в поле entry_count
     assert not receipt_signature_valid(SyncReceipt.from_bytes(bytes(raw)), crypto.public_key_bytes(node_key))
 
 

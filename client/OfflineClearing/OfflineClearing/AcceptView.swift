@@ -10,6 +10,7 @@ struct AcceptView: View {
     /// Вызывается кнопкой «Готово» на экране результата.
     var onDone: () -> Void = {}
 
+    /// Чем закончился прием платежа.
     private enum Outcome: Equatable {
         case accepted(IncomingPayment)
         case duplicate(TransactionCode?)

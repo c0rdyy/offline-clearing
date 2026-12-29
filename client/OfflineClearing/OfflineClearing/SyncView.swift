@@ -14,6 +14,7 @@ struct SyncView: View {
     /// Вызывается, когда в профиле сохранен новый сертификат.
     var onProfileUpdated: (ParticipantProfile) -> Void
 
+    /// Состояние синхронизации на экране.
     private enum Phase: Equatable {
         case idle
         case failed(String)

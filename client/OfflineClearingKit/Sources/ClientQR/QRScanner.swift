@@ -11,6 +11,7 @@ import ClearingProtocol
 /// После успешного чтения камера останавливается. Изображение камеры приложение показывает
 /// по `session`.
 public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    /// Состояние камеры и поиска кода.
     public enum State: Equatable {
         case idle
         case starting

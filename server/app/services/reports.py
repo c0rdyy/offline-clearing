@@ -1,4 +1,4 @@
-"""Отчет о клиринге для клиента, прикладывается к ответу синхронизации (docs/04_Клиринг.md, раздел 4)."""
+"""Отчет о клиринге, который узел прикладывает к ответу на синхронизацию."""
 
 from __future__ import annotations
 
@@ -15,8 +15,11 @@ MAX_CLEARED_HASHES = 5000
 
 
 def clearing_report(db: Session, participant_id: uuid.UUID, known_run_id: int | None) -> dict | None:
-    """Позиция участника в последнем сеансе с его участием, переводы, остатки
-    и хеши его транзакций, исполненных после сеанса known_run_id."""
+    """Составляет отчет о последнем клиринге, в котором участвовал участник.
+
+    Отчет содержит его позицию, переводы, остатки счета и хеши его транзакций, исполненных
+    после сеанса known_run_id.
+    """
     position = db.scalar(
         select(m.ClearingPosition).where(m.ClearingPosition.participant_id == participant_id)
         .order_by(m.ClearingPosition.run_id.desc()).limit(1)

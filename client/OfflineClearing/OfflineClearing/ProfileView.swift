@@ -206,6 +206,7 @@ struct TopUpView: View {
     let profile: ParticipantProfile
     var onProfileUpdated: (ParticipantProfile) -> Void
 
+    /// Чем закончилось пополнение.
     private enum Outcome {
         case done(amount: Int64, result: TopUpResult, available: Int64?)
         case insufficient(amount: Int64, message: String)

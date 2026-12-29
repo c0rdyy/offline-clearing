@@ -1,4 +1,4 @@
-"""B10: у учетной записи приложения минимальные права (06, п. 3.6; У13, У15)."""
+"""Права учетной записи, под которой работает приложение."""
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -36,7 +36,7 @@ def test_app_role_can_read_and_write(app_engine):
 
 
 def test_app_role_can_delete_challenges(app_engine):
-    """Планировщик чистит старые вызовы (docs/10, п. 6.1, В8)."""
+    """Удалять можно только вызовы: планировщик убирает старые."""
     run(app_engine, "INSERT INTO challenges (id, nonce, expires_at) VALUES (gen_random_uuid(), decode(repeat('00', 32), 'hex'), now())")
     run(app_engine, "DELETE FROM challenges")
     assert run(app_engine, "SELECT count(*) FROM challenges").scalar() == 0

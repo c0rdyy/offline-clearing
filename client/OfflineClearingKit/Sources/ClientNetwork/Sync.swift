@@ -64,6 +64,7 @@ public struct SyncResponse: Decodable, Equatable, Sendable {
 
 /// Отчет о последнем клиринге, в котором участвовал участник.
 public struct ClearingReport: Codable, Equatable, Sendable {
+    /// Итоговый перевод между двумя участниками.
     public struct Transfer: Codable, Equatable, Sendable {
         public let debtorId: UUID
         public let creditorId: UUID
@@ -114,6 +115,7 @@ public protocol SyncStateStore: AnyObject {
     func save(_ state: SyncState)
 }
 
+/// Хранит состояние в памяти. Используется в тестах.
 public final class InMemorySyncStateStore: SyncStateStore {
     private var state = SyncState()
     public init() {}
@@ -121,6 +123,7 @@ public final class InMemorySyncStateStore: SyncStateStore {
     public func save(_ state: SyncState) { self.state = state }
 }
 
+/// Хранит состояние в `UserDefaults`.
 public final class UserDefaultsSyncStateStore: SyncStateStore {
     private let defaults: UserDefaults
     private let key: String

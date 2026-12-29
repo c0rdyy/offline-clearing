@@ -1,7 +1,6 @@
-"""Схемы запросов и ответов REST API (Pydantic v2).
+"""Схемы запросов и ответов REST API.
 
-Двоичные записи (ключи, сертификаты, транзакции, подписи) передаются в Base64
-(стандартный алфавит, с '='). Время — секунды Unix, суммы — копейки.
+Двоичные данные передаются в Base64, время в секундах Unix, суммы в копейках.
 """
 
 from __future__ import annotations
@@ -35,6 +34,8 @@ Amount = Annotated[int, Field(ge=1, le=MAX_INT64)]
 
 
 class Strict(BaseModel):
+    """Запрос, в котором не допускаются лишние поля."""
+
     model_config = ConfigDict(extra="forbid")
 
 
@@ -89,6 +90,8 @@ class TopUpOut(BaseModel):
 
 
 class EntryIn(Strict):
+    """Запись журнала участника."""
+
     index: int = Field(ge=0, le=MAX_INT64)
     direction: Literal["out", "in"]
     tx: Base64Bytes
@@ -104,6 +107,6 @@ class SyncIn(Strict):
     participant_id: uuid.UUID
     from_index: int = Field(ge=0, le=MAX_INT64)
     entries: list[EntryIn] = Field(max_length=MAX_BATCH)
-    # Последний сеанс клиринга, отчет о котором клиент уже получил: узел
-    # пришлет исполненные транзакции участника из более поздних сеансов.
+    # Последний клиринг, отчет о котором уже есть у клиента. Узел пришлет транзакции,
+    # исполненные после него.
     known_clearing_run_id: int | None = Field(default=None, ge=0)

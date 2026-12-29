@@ -1,4 +1,4 @@
-"""B3: вход администратора, неверный пароль, блокировка, CSRF (US-8)."""
+"""Вход администратора: неверный пароль, блокировка, защита от CSRF."""
 
 from sqlalchemy import select
 
@@ -41,7 +41,7 @@ def test_unknown_login_same_message(client, admin, clock):
 def test_lockout_after_five_failures(client, admin, clock, db):
     for _ in range(5):
         assert do_login(client, password="wrong password").status_code == 401
-    # Верный пароль во время блокировки не помогает.
+    # Во время блокировки не подходит и верный пароль.
     response = do_login(client)
     assert response.status_code == 401
     assert "заблокирован" in response.text

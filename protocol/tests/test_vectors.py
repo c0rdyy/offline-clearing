@@ -1,7 +1,6 @@
-"""Тестовые векторы из test-vectors/ проходят проверку эталоном на Python (A7).
+"""Проверка реализации на Python по общим тестовым векторам.
 
-Тесты читают JSON так же, как его будет читать XCTest: только из файлов,
-без доступа к закрытым объектам генератора.
+Тесты читают только файлы JSON, как это делают и тесты на Swift.
 """
 
 import json
@@ -50,7 +49,7 @@ def keys():
 
 
 def test_files_are_up_to_date(tmp_path):
-    """Файлы в репозитории совпадают с результатом генератора."""
+    """Файлы в репозитории совпадают с тем, что создает protocol.vectors."""
     vectors.write(tmp_path)
     for name in FILES:
         assert (tmp_path / name).read_text(encoding="utf-8") == (DIR / name).read_text(encoding="utf-8"), name
@@ -139,7 +138,7 @@ def test_payment(keys):
                 create_payment(key, cert, last, **kwargs)
             assert exc.value.code == case["error"]
             continue
-        tx = create_payment(key, cert, last, **kwargs)  # случайная подпись, как в Secure Enclave
+        tx = create_payment(key, cert, last, **kwargs)  # подпись случайная
         assert tx.body().hex() == case["expected"]["body"]
         assert crypto.verify(cert.public_key, tx.body(), h(case["expected"]["signature"]))
         assert create_payment(key, cert, last, deterministic=True, **kwargs).to_bytes().hex() == case["expected"]["raw"]

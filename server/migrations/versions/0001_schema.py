@@ -1,9 +1,9 @@
-"""Схема базы данных (docs/07_Архитектура.md, раздел 4).
+"""Начальная схема базы данных.
 
-Создает все таблицы узла, счет возмещения оператора и настройку срока сертификата.
+Создает таблицы узла, счет оператора и настройку срока действия сертификатов.
 
 Revision ID: 0001
-Revises: 
+Revises:
 Create Date: 2026-12-08 22:27:52.924763
 """
 
@@ -83,7 +83,7 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id', name=op.f('pk_admin_audit_log'))
     )
     op.create_table('certificates',
-    # serial (тип SERIAL): номер выдается последовательностью certificates_serial_seq.
+    # Номер сертификата выдает последовательность certificates_serial_seq.
     sa.Column('serial', sa.Integer(), nullable=False),
     sa.Column('participant_id', sa.UUID(), nullable=False),
     sa.Column('spend_cap', sa.BigInteger(), nullable=False),
@@ -230,7 +230,7 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('violation_id', 'tx_hash', name=op.f('pk_violation_transactions'))
     )
 
-    # Справочные данные: счет возмещения оператора и срок действия сертификата.
+    # Справочные данные: счет оператора и срок действия сертификатов.
     op.execute(
         "INSERT INTO accounts (id, participant_id, kind, balance, reserved, cleared_paid) "
         "VALUES (gen_random_uuid(), NULL, 'operator_compensation', 0, 0, 0)"

@@ -1,4 +1,4 @@
-"""Администраторы: пароль Argon2, блокировка после серии неудачных попыток (US-8, У14)."""
+"""Администраторы: создание, проверка пароля и блокировка после неудачных попыток."""
 
 from __future__ import annotations
 
@@ -14,22 +14,27 @@ from ..db.models import Admin
 from . import audit
 from .errors import Conflict, ServiceError
 
-_hasher = PasswordHasher()  # Argon2id, соль генерируется для каждого хеша
-# Хеш для несуществующего логина: время ответа не выдает, есть ли такой администратор.
+_hasher = PasswordHasher()  # Argon2id, для каждого хеша своя соль
+# Проверяется, если логина нет в базе. Иначе по времени ответа можно было бы узнать,
+# какие логины существуют.
 _DUMMY_HASH = _hasher.hash("dummy-password-for-timing")
 
 MIN_PASSWORD_LENGTH = 10
 
 
 class LoginError(ServiceError):
+    """Вход отклонен."""
+
     status_code = 401
 
 
 def hash_password(password: str) -> str:
+    """Возвращает хеш пароля для хранения в базе."""
     return _hasher.hash(password)
 
 
 def create_admin(db: Session, login: str, password: str) -> Admin:
+    """Создает администратора и записывает это в журнал действий."""
     login = login.strip()
     if not login:
         raise ServiceError("invalid_login", "Логин не может быть пустым")
@@ -46,10 +51,10 @@ def create_admin(db: Session, login: str, password: str) -> Admin:
 
 
 def authenticate(db: Session, login: str, password: str, *, max_attempts: int, lock_minutes: int) -> Admin:
-    """Проверить логин и пароль. После max_attempts неудач подряд вход блокируется на lock_minutes.
+    """Проверяет логин и пароль.
 
-    Счетчик неудач фиксируется в базе и при отказе, поэтому ошибка
-    выбрасывается уже после завершения транзакции.
+    После max_attempts неудачных попыток подряд вход блокируется на lock_minutes минут. Ошибка
+    выбрасывается после завершения транзакции, чтобы счетчик попыток сохранился и при отказе.
     """
     now = clock.now_dt()
     error: LoginError | None = None

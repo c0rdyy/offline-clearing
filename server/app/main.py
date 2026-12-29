@@ -1,4 +1,4 @@
-"""Точка входа узла: FastAPI-приложение с REST API и веб-интерфейсом администратора."""
+"""Приложение FastAPI: REST API для клиентов и веб-интерфейс администратора."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ SECURITY_HEADERS = {
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    """Создает приложение. Если настройки не переданы, читает их из окружения."""
     settings = settings or load_settings()
     app = FastAPI(title="Узел автономных взаиморасчетов", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
@@ -66,5 +67,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
 
 def app_factory() -> FastAPI:
-    """Для запуска: uvicorn --factory app.main:app_factory."""
+    """Создает приложение для запуска командой uvicorn --factory app.main:app_factory."""
     return create_app()

@@ -31,6 +31,7 @@ public struct SyncReceipt: Equatable, Sendable {
     /// Номер последней принятой записи или `nil`, если узел еще ничего не принял.
     public var acceptedUpToIndex: Int64? { entryCount > 0 ? entryCount - 1 : nil }
 
+    /// Поля, которые подписывает узел.
     public func body() throws -> Data {
         var w = ByteWriter()
         w.u8(version)
@@ -59,6 +60,7 @@ public struct SyncReceipt: Equatable, Sendable {
         signature = r.bytes(ProtocolCrypto.signatureSize)
     }
 
+    /// Проверяет подпись узла.
     public func signatureValid(nodePublicKey: Data) -> Bool {
         guard let body = try? body() else { return false }
         return ProtocolCrypto.verify(publicKey: nodePublicKey, message: body, signature: signature)

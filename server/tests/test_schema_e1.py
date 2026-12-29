@@ -1,4 +1,4 @@
-"""E1: миграция 0002 — ключ синхронизации и сеансы по расписанию (docs/10, п. 6.1)."""
+"""Ограничения для ключа синхронизации и сеансов клиринга по расписанию."""
 
 import uuid
 from datetime import datetime, timezone
@@ -84,8 +84,8 @@ def test_scheduled_run_has_slot(db):
 
 
 @pytest.mark.parametrize("trigger,slot", [
-    (m.ClearingTrigger.scheduled, None),  # по расписанию без слота
-    (m.ClearingTrigger.manual, NOW),      # ручной со слотом
+    (m.ClearingTrigger.scheduled, None),  # по расписанию, но без слота
+    (m.ClearingTrigger.manual, NOW),  # ручной, но со слотом
 ])
 def test_slot_matches_trigger(db, trigger, slot):
     db.add(m.ClearingRun(started_at=NOW, status="done", tx_count=0, total_amount=0, trigger=trigger, scheduled_for=slot))
@@ -94,7 +94,7 @@ def test_slot_matches_trigger(db, trigger, slot):
 
 
 def test_one_run_per_slot(db):
-    """Два сеанса на один слот расписания невозможны даже при двух планировщиках."""
+    """На один слот расписания можно создать только один сеанс."""
     _run(db, trigger=m.ClearingTrigger.scheduled, scheduled_for=NOW)
     db.add(m.ClearingRun(started_at=NOW, status="done", tx_count=0, total_amount=0,
                          trigger=m.ClearingTrigger.scheduled, scheduled_for=NOW))
@@ -108,10 +108,10 @@ def test_many_manual_runs(db):
     assert db.scalar(select(text("count(*)")).select_from(m.ClearingRun)) == 2
 
 
-# --- Переход с базы MVP ---------------------------------------------------------
+# --- Обновление существующей базы -----------------------------------------------
 
 def test_upgrade_from_mvp_with_data(database_url):
-    """База MVP с участником и сеансом клиринга обновляется без потерь."""
+    """Участник и сеанс клиринга, созданные до миграции 0002, сохраняются."""
     cfg = Config(str(SERVER_DIR / "alembic.ini"))
     cfg.attributes["database_url"] = database_url
     engine = create_engine(database_url)

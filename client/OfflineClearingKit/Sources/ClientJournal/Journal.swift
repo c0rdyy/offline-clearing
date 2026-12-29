@@ -54,6 +54,7 @@ public protocol JournalStorage: AnyObject {
     func updateStatus(_ status: JournalStatus, where predicate: (JournalRecord) -> Bool) throws
 }
 
+/// Ошибка журнала.
 public enum JournalError: Error, Equatable, CustomStringConvertible {
     case duplicateTransaction
     case missingCertificate
@@ -111,6 +112,7 @@ public final class Journal {
         try storage.records(from: 0)
     }
 
+    /// Записи начиная с номера `index`, по возрастанию номера.
     public func records(from index: Int64) throws -> [JournalRecord] {
         try storage.records(from: index)
     }

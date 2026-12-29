@@ -37,6 +37,7 @@ public struct SoftwareSigner: TransactionSigner {
 
 /// Причина, по которой платеж нельзя создать. Возникает до подписи.
 public struct PaymentError: Error, Equatable {
+    /// Причина отказа.
     public enum Code: String, Sendable {
         case wrongKey = "wrong_key"
         case wrongHistory = "wrong_history"

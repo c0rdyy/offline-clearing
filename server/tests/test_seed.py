@@ -1,4 +1,4 @@
-"""B10: скрипт тестовых данных создает участников, платежи и пример нарушения."""
+"""Скрипт с данными для демонстрации."""
 
 from sqlalchemy import func, select
 
@@ -17,5 +17,5 @@ def test_seed(app, settings, monkeypatch, db, clock):
     assert v.kind == m.ViolationKind.double_spend
     run = db.scalar(select(m.ClearingRun))
     assert run.tx_count == 6
-    assert v.covered_operator == 250 * 100  # как в примере D из 04_Клиринг.md
-    assert seed.main([]) == 1  # повторный запуск без --force отклоняется
+    assert v.covered_operator == 250 * 100  # как в примере из docs/04_Клиринг.md
+    assert seed.main([]) == 1  # без --force повторный запуск отклоняется

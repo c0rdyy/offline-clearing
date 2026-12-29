@@ -54,6 +54,7 @@ public struct Certificate: Equatable, Sendable {
         return w.data
     }
 
+    /// Двоичная запись: поля и подпись.
     public func toBytes() throws -> Data {
         try checkSignatureSize(signature)
         return try body() + signature
@@ -138,6 +139,7 @@ public struct Transaction: Equatable, Sendable {
         return w.data
     }
 
+    /// Двоичная запись: поля и подпись.
     public func toBytes() throws -> Data {
         try checkSignatureSize(signature)
         return try body() + signature
@@ -219,6 +221,7 @@ public struct PayeeCode: Equatable, Sendable {
         self.name = name
     }
 
+    /// Текст для QR-кода.
     public func toQR() throws -> String { Base64URL.encode(try toBytes()) }
 
     public init(qr: String) throws { try self.init(bytes: Base64URL.decode(qr)) }
@@ -248,6 +251,7 @@ public struct TransactionCode: Equatable, Sendable {
         certificate = try Certificate(bytes: data.subdata(in: (1 + Transaction.size)..<Self.size))
     }
 
+    /// Текст для QR-кода.
     public func toQR() throws -> String { Base64URL.encode(try toBytes()) }
 
     public init(qr: String) throws { try self.init(bytes: Base64URL.decode(qr)) }

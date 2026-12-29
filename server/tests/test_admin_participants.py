@@ -1,4 +1,4 @@
-"""B4: создание участника, код регистрации, зачисление, история и журнал действий (US-9, US-10, T-9)."""
+"""Страницы участников: создание, код регистрации, зачисление средств, история счета."""
 
 import re
 
@@ -22,7 +22,7 @@ def test_create_participant_with_code(admin_client, db, clock):
     participant = db.scalar(select(Participant))
     assert participant.name == "Алиса"
     assert participant.status == ParticipantStatus.pending
-    assert participant.registration_code_hash == hash_code(code)  # хранится только хеш
+    assert participant.registration_code_hash == hash_code(code)  # в базе только хеш
     assert code.encode() not in participant.registration_code_hash
     assert (participant.registration_code_expires.timestamp() - clock.now) == 24 * 3600
 
@@ -76,7 +76,7 @@ def test_deposit_rejects_bad_amount(admin_client, db):
 
 
 def test_create_rejects_long_name(admin_client, db):
-    response = create(admin_client, name="Очень длинное имя участника")  # > 32 байт UTF-8
+    response = create(admin_client, name="Очень длинное имя участника")  # больше 32 байт в UTF-8
     assert response.status_code == 400
     assert db.scalar(select(Participant)) is None
 

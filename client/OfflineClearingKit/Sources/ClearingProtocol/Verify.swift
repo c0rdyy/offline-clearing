@@ -9,6 +9,7 @@ public let clockSkew: Int64 = 10 * 60
 ///
 /// `check` хранит номер проверки от 1 до 9, `message` содержит текст для пользователя.
 public struct Rejected: Error, Equatable {
+    /// Причина отказа.
     public enum Code: String, Sendable {
         case format
         case certificateSignature = "certificate_signature"
@@ -65,6 +66,7 @@ public func verifyIncoming(qr: String, nodePublicKey: Data, ownId: UUID, now: In
     return try verifyIncoming(code: code, nodePublicKey: nodePublicKey, ownId: ownId, now: now, journal: journal)
 }
 
+/// Выполняет те же проверки для двоичного содержимого QR-кода.
 public func verifyIncoming(bytes: Data, nodePublicKey: Data, ownId: UUID, now: Int64,
                            journal: ReceiverJournal) throws -> TransactionCode {
     let code: TransactionCode
@@ -76,6 +78,7 @@ public func verifyIncoming(bytes: Data, nodePublicKey: Data, ownId: UUID, now: I
     return try verifyIncoming(code: code, nodePublicKey: nodePublicKey, ownId: ownId, now: now, journal: journal)
 }
 
+/// Выполняет те же проверки для уже разобранного кода.
 public func verifyIncoming(code: TransactionCode, nodePublicKey: Data, ownId: UUID, now: Int64,
                            journal: ReceiverJournal) throws -> TransactionCode {
     let tx = code.transaction, cert = code.certificate

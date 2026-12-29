@@ -1,13 +1,13 @@
 #!/bin/sh
-# Создает файлы секретов узла в deploy/secrets/ (один раз перед первым запуском).
-# Секреты не попадают в git, образ и базу: docker compose монтирует их в /run/secrets/.
+# Создает секреты узла в папке deploy/secrets. Запускается один раз перед первым запуском.
+# В git, образ и базу секреты не попадают: docker compose монтирует их в /run/secrets.
 #
-#   ./gen-secrets.sh                                сертификат HTTPS для localhost
-#   ./gen-secrets.sh 192.168.1.10 MacBook-Air.local добавить адреса Mac в локальной сети (для iPhone)
+#   ./gen-secrets.sh                                 сертификат HTTPS для localhost
+#   ./gen-secrets.sh 192.168.1.10 MacBook-Air.local  и для адресов в локальной сети
 #
-# Чтобы выпустить сертификат HTTPS заново (например, сменился адрес Mac), удалите
-# secrets/tls.crt и запустите скрипт с новыми адресами. ca.crt при этом не меняется,
-# и устанавливать его на устройства повторно не нужно.
+# Чтобы выпустить сертификат HTTPS для новых адресов, удалите secrets/tls.crt и запустите
+# скрипт снова. Файл ca.crt при этом не меняется, устанавливать его на устройства повторно
+# не нужно.
 set -eu
 cd "$(dirname "$0")"
 mkdir -p secrets
@@ -18,9 +18,9 @@ umask 077
 [ -f secrets/db_password ] || openssl rand -hex 24 > secrets/db_password
 [ -f secrets/db_owner_password ] || openssl rand -hex 24 > secrets/db_owner_password
 
-# HTTPS: свой удостоверяющий центр (ca.crt) и сертификат узла, подписанный им.
-# Устройства доверяют ca.crt (установка описана в README), а сертификат узла
-# отвечает требованиям Apple: subjectAltName, extendedKeyUsage serverAuth, срок 825 дней.
+# HTTPS: собственный удостоверяющий центр и сертификат узла, подписанный им. Устройства
+# доверяют файлу ca.crt. Сертификат узла соответствует требованиям Apple: в нем указаны
+# subjectAltName и extendedKeyUsage serverAuth, срок не больше 825 дней.
 if [ ! -f secrets/ca.crt ]; then
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 825 \
         -keyout secrets/ca.key -out secrets/ca.crt -subj "/CN=offline-clearing local CA" \
@@ -45,8 +45,8 @@ if [ ! -f secrets/tls.crt ]; then
     rm -f secrets/tls.csr "$EXT"
     echo "Сертификат HTTPS выдан для: $SAN"
 fi
-# Контейнеры читают файлы от своих пользователей (postgres, node, nginx), поэтому файлы
-# доступны на чтение, а закрывает их от других пользователей хоста сама папка secrets (700).
+# Контейнеры читают секреты от имени разных пользователей, поэтому файлы доступны на чтение.
+# От других пользователей компьютера их защищают права на саму папку.
 chmod 700 secrets
 chmod 644 secrets/*
 

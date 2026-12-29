@@ -33,6 +33,7 @@ public enum DeviceKeyKind: UInt8, Sendable {
     }
 }
 
+/// Ошибка создания или использования ключа устройства.
 public enum DeviceKeyError: Error, Equatable, CustomStringConvertible {
     case secureEnclaveUnavailable
     case alreadyExists

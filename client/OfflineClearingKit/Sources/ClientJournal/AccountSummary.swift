@@ -26,6 +26,7 @@ public struct AccountSummary: Equatable, Sendable {
         return "осталось \(max(minutes, 1)) мин"
     }
 
+    /// Вычисляет сводку на момент `now`.
     public static func make(journal: Journal, certificate: Certificate, lastSyncAt: Int64?, now: Int64) throws
         -> AccountSummary {
         let records = try journal.records()

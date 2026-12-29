@@ -177,10 +177,12 @@ public final class NodeClient {
 
     // MARK: Методы API
 
+    /// Запрашивает сведения об узле.
     public func nodeInfo() async throws -> NodeInfo {
         try await send("GET", "node", body: nil, headers: [:])
     }
 
+    /// Запрашивает одноразовый вызов.
     public func challenge() async throws -> Challenge {
         try await send("POST", "challenges", body: Data(), headers: [:])
     }

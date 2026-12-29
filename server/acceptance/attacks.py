@@ -1,14 +1,11 @@
-"""Этап D3: пять атак из порядка приемки (02_Протокол.md, раздел 7) на собранной системе.
-
-Шестая проверка (этап E2) относится к автосинхронизации: ключ синхронизации
-без Face ID не подтверждает операции с деньгами (угроза У19, docs/10).
-
-В отличие от protocol/tests/test_attacks.py, здесь атаки идут через сеть на запущенный
-узел: регистрация, прием без сети с проверками получателя, синхронизация по REST API,
-нарушения на странице администратора и исполнение в клиринге. Нарушитель моделируется
-измененным приложением: он сам подписывает транзакции своим ключом и правит свой журнал.
+"""Проверка защиты от атак на запущенном узле.
 
     python -m acceptance.attacks --node http://127.0.0.1:8000 [--ca ca.crt] [--out d3.md]
+
+Разыгрываются пять атак из docs/02_Протокол.md, раздел 7, и попытка провести операцию
+с деньгами ключом синхронизации. В отличие от protocol/tests/test_attacks.py, запросы идут
+по сети, а результат проверяется и на страницах администратора, и в клиринге. Нарушитель
+сам подписывает транзакции своим ключом и изменяет свой журнал.
 """
 
 from __future__ import annotations
@@ -32,6 +29,8 @@ RUB = 100
 
 
 class Report:
+    """Результаты проверок в виде таблицы."""
+
     def __init__(self):
         self.rows: list[tuple[str, str, str, str, bool]] = []
 
@@ -59,11 +58,14 @@ def rejected_code(fn) -> str:
 
 
 def resign(dev: Device, tx: Transaction, **changes) -> Transaction:
+    """Изменяет транзакцию и подписывает ее заново ключом нарушителя."""
     forged = replace(tx, **changes)
     return forged.with_signature(crypto.sign(dev.key, forged.body()))
 
 
 class Attacks:
+    """Набор атак. Каждая создает своих участников."""
+
     def __init__(self, node_url: str, ca: str | None, password: str, tag: str | None = None):
         self.http = Http(node_url, ca)
         self.admin = Admin(self.http, "admin", password)
@@ -85,13 +87,13 @@ class Attacks:
 
     # 1 -------------------------------------------------------------------------
     def attack1_same_seq(self):
-        """Пример из 04_Клиринг.md: резерв D 300 ₽, на счете 50 ₽, один номер двум получателям по 300 ₽."""
+        """Один номер платежа двум получателям. Суммы взяты из примера в docs/04_Клиринг.md."""
         name = "1. Повторное расходование: один seq двум получателям"
         self.admin.run_clearing()
         d = self.participant("D", 350, 300)
         e, f = self.participant("E", 0 + 1, 1), self.participant("F", 1, 1)
         qr_e = d.pay(e.payee_qr, 300 * RUB)
-        d.sent.clear()  # откат состояния приложения: снова seq 1 и полный лимит
+        d.sent.clear()  # нарушитель вернул приложение в прежнее состояние
         qr_f = d.pay(f.payee_qr, 300 * RUB)
         te, tf = e.accept(qr_e), f.accept(qr_f)
         self.report.check(name, "Оплата 300 ₽ получателю E и 300 ₽ получателю F с seq = 1",
@@ -133,6 +135,7 @@ class Attacks:
                           f"E +{rub(after[e.participant_id].balance)}, F +{rub(after[f.participant_id].balance)}", ok)
 
     def attack1_skip_seq(self):
+        """Пропуск номера, чтобы скрыть прошлый платеж."""
         name = "1. Повторное расходование через пропуск номера"
         x = self.participant("X", 100, 100)
         b, c = self.participant("B", 1, 1), self.participant("C", 1, 1)
@@ -173,7 +176,7 @@ class Attacks:
         self.report.check(name, "Код перенаправлен получателю H (payee_id заменен)", "отказ: подпись не сходится",
                           rejected_code(lambda: c.accept(TransactionCode(other, code.certificate).to_qr())), True)
 
-        # Измененное приложение G пишет поддельную транзакцию в свой журнал и синхронизирует.
+        # G записывает поддельную транзакцию прямо в свой журнал.
         b.record("in", more.to_bytes(), int(time.time()), code.certificate.to_bytes())
         body = b.sync_all()[-1].json()
         rej = [r["code"] for r in body["rejected"]]
@@ -189,7 +192,7 @@ class Attacks:
         t1 = c.accept(x.pay(c.payee_qr, 10 * RUB))
         t2 = b.accept(x.pay(b.payee_qr, 700 * RUB))
 
-        # Правка записи без пересчета цепочки entry_hash.
+        # Запись изменена, но хеши журнала не пересчитаны.
         tampered = list(x.journal)
         tampered[1] = replace(tampered[1], tx=resign(x, t2, amount=7 * RUB, cumulative=17 * RUB).to_bytes())
         resp = x.sync(entries=tampered, from_index=0)
@@ -203,7 +206,7 @@ class Attacks:
                           f"HTTP {resp.status}, {resp.json().get('code')}: {resp.json().get('message')}",
                           resp.status == 409 and resp.json().get("code") == "sync_gap")
 
-        # Журнал переписан целиком: t2 удален, цепочка entry_hash пересчитана, следующий платеж seq 3 от t1.
+        # Платеж t2 удален, хеши журнала пересчитаны, следующий платеж продолжает t1.
         t3 = resign(x, t1, seq=3, amount=10 * RUB, cumulative=20 * RUB + 1, prev_hash=t1.tx_hash,
                     tx_id=uuid.uuid4(), payee_id=c.participant_id)
         now = int(time.time())
@@ -241,7 +244,7 @@ class Attacks:
                           rejected_code(lambda: c.accept(qr)), True)
 
         before = self.admin.accounts()
-        # Измененное приложение Q дважды записывает t1 в журнал, плательщик тоже синхронизирует t1.
+        # Q дважды записывает t1 в журнал, плательщик тоже отправляет t1.
         b.record("in", t1.to_bytes(), int(time.time()), x.cert.to_bytes())
         body_b = b.sync_all()[-1].json()
         body_x = x.sync_all()[-1].json()
@@ -286,7 +289,7 @@ class Attacks:
 
     # 6 -------------------------------------------------------------------------
     def attack6_sync_key(self):
-        """У19 (docs/10): ключ синхронизации без Face ID не подтверждает операции с деньгами."""
+        """Операции с деньгами нельзя подтвердить ключом синхронизации."""
         name = "6. Деньги по ключу синхронизации"
         x = self.participant("U", 1000, 100)
         resp = x.enable_sync_key()

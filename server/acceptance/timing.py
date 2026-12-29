@@ -1,13 +1,9 @@
-"""Этап D2: замеры времени на запущенном узле и эталоне протокола (06_Требования_MVP.md, п. 3.4).
+"""Замеры скорости на запущенном узле.
 
     python -m acceptance.timing --node http://127.0.0.1:8000 [--ca ca.crt] [--runs 3] [--out d2.md]
 
-- Формирование и подписание транзакции и проверка получателем — эталон на Python
-  с программным ключом, для сравнения с замерами на устройствах (Secure Enclave).
-- Прием и проверка журнала из 1000 транзакций — по сети через REST API запущенного
-  узла (в docker compose: через nginx и HTTPS), пакетами по 500 записей, как клиент.
-- Клиринг 1000 участников × 100 000 транзакций — отдельный замер server/perf/bench_clearing.py
-  (нужна пустая база), здесь не повторяется.
+Измеряются операции протокола на Python и прием журнала из 1000 транзакций через REST API.
+Скорость клиринга измеряет server/perf/bench_clearing.py, для него нужна отдельная база.
 """
 
 from __future__ import annotations
@@ -28,6 +24,7 @@ N_JOURNAL = 1000
 
 
 def protocol_ops(device: Device, payee: Device, n: int = 200) -> dict[str, list[float]]:
+    """Измеряет создание и проверку платежа."""
     sign, verify = [], []
     now = int(time.time())
     last = None
@@ -46,7 +43,7 @@ def protocol_ops(device: Device, payee: Device, n: int = 200) -> dict[str, list[
 
 
 def journal_sync(admin: Admin, http: Http, tag: str) -> tuple[float, float]:
-    """Плательщик присылает 1000 новых исходящих, получатель — те же 1000 входящих (дубликаты)."""
+    """Измеряет прием 1000 новых записей от плательщика и тех же записей от получателя."""
     devs = []
     for role in ("payer", "payee"):
         name = f"D2-{role}-{tag}"
