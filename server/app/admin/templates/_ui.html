@@ -1,0 +1,45 @@
+{# Общие элементы панели: значки, участники, суммы, статусы, поля форм. #}
+
+{% set ICONS = {
+  "logo": "M3 11a9 9 0 0 1 15-6l2 2m0-5v5h-5m6 6a9 9 0 0 1-15 6l-2-2m0 5v-5h5",
+  "user": "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0",
+  "clock": "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2",
+  "alert": "M12 7v6m0 4v.1M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0",
+  "shield": "M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8.5 11.5l2.5 2.5 5-5",
+  "settings": "M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  "plus": "M5 12h14M12 5v14",
+  "next": "M9 5l7 7-7 7",
+  "back": "M14.5 5l-7 7 7 7",
+  "qr": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4m-7 0v4h3m4 0v-1m0-6v.2",
+} %}
+
+{% macro icon(name) -%}
+<svg class="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.85"
+     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ ICONS[name] }}"/></svg>
+{%- endmacro %}
+
+{% macro csrf(token) -%}
+<input type="hidden" name="csrf_token" value="{{ token }}">
+{%- endmacro %}
+
+{# Имя участника и первые четыре символа идентификатора: тот же код видит плательщик при оплате. #}
+{% macro person(id, names, link=true) -%}
+{% if link %}<a href="/admin/participants/{{ id }}">{{ names.get(id, "Неизвестный участник") }}</a>{% else %}{{ names.get(id, "Неизвестный участник") }}{% endif %} <span class="short-code">{{ id|short_code }}</span>
+{%- endmacro %}
+
+{% macro fact(name, value) -%}
+<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>
+{%- endmacro %}
+
+{% macro tx_status(tx) -%}
+{% if tx.cleared_run_id %}<a class="badge done" href="/admin/clearing/{{ tx.cleared_run_id }}">Исполнена</a>{% else %}<span class="badge">На сервере</span>{% endif %}
+{%- endmacro %}
+
+{% macro participant_status(p) -%}
+<span class="status-{{ p.status.value }}">{{ STATUS_LABELS[p.status.value] }}</span>
+{%- endmacro %}
+
+{# Пояснение рядом с формой. Вызывается через call, абзацы передаются внутри. #}
+{% macro note() -%}
+<aside class="note">{{ icon("shield") }}{{ caller() }}</aside>
+{%- endmacro %}
