@@ -1,12 +1,13 @@
-// Проверки получателя (docs/02_Протокол.md, п. 4.2) и цепочки журнала (раздел 5).
-// Повторяет protocol/verify.py; проверки узла (п. 4.3) клиенту не нужны.
+// Проверки платежа получателем (docs/02_Протокол.md, п. 4.2) и проверка цепочки журнала.
+// Правила должны совпадать с protocol/verify.py.
 import Foundation
 
-/// Допустимое расхождение часов устройств, секунды.
+/// Допустимое расхождение часов двух устройств, в секундах.
 public let clockSkew: Int64 = 10 * 60
 
-/// Транзакция отклонена. check — номер несработавшей проверки (1–9),
-/// code — машинный код, message — текст для пользователя.
+/// Платеж не прошел проверку получателя.
+///
+/// `check` хранит номер проверки от 1 до 9, `message` содержит текст для пользователя.
 public struct Rejected: Error, Equatable {
     public enum Code: String, Sendable {
         case format
@@ -34,14 +35,14 @@ public struct Rejected: Error, Equatable {
     }
 }
 
-/// То, что получателю нужно знать из своего журнала для проверок 8 и 9.
+/// Сведения из журнала получателя, которые нужны для проверки повтора и порядка платежей.
 public struct ReceiverJournal: Sendable {
     public var txIds: Set<UUID> = []
     public var lastByPayer: [UUID: Transaction] = [:]
 
     public init() {}
 
-    /// Учесть принятую транзакцию. Вызывается после записи в журнал.
+    /// Добавляет принятый платеж. Вызывается после записи в журнал.
     public mutating func record(_ tx: Transaction) {
         txIds.insert(tx.txId)
         if let last = lastByPayer[tx.payerId], tx.seq <= last.seq { return }
@@ -49,11 +50,10 @@ public struct ReceiverJournal: Sendable {
     }
 }
 
-/// Выполнить 9 проверок получателя без сети.
+/// Выполняет девять проверок получателя. Сеть не нужна.
 ///
-/// Возвращает разобранный код при успехе, иначе бросает Rejected. Получатель
-/// записывает транзакцию в журнал и вызывает journal.record(tx) до сообщения
-/// «Платеж принят».
+/// Возвращает разобранный код или бросает `Rejected`. Сообщать о приеме платежа можно
+/// только после того, как он записан в журнал.
 public func verifyIncoming(qr: String, nodePublicKey: Data, ownId: UUID, now: Int64,
                            journal: ReceiverJournal) throws -> TransactionCode {
     let code: TransactionCode
@@ -102,7 +102,7 @@ public func verifyIncoming(code: TransactionCode, nodePublicKey: Data, ownId: UU
         throw Rejected(3, .certificateMismatch, "Сертификат не относится к этому платежу")
     }
 
-    // 4. Текущее время и created_at в сроке действия с учетом допуска.
+    // 4. Сертификат действует и сейчас, и на момент создания платежа, с учетом допуска.
     let low = cert.validFrom - clockSkew, high = cert.validUntil.addingReportingOverflow(clockSkew)
     let upper = high.overflow ? Int64.max : high.partialValue
     for moment in [now, tx.createdAt] {
@@ -118,7 +118,7 @@ public func verifyIncoming(code: TransactionCode, nodePublicKey: Data, ownId: UU
     // 6. Платеж адресован этому получателю.
     guard tx.payeeId == ownId else { throw Rejected(6, .wrongPayee, "Платеж адресован другому получателю") }
 
-    // 7. amount > 0, amount ≤ cumulative ≤ spend_cap.
+    // 7. Сумма положительна, а накопленная сумма не превышает предел сертификата.
     guard tx.amount > 0, tx.amount <= tx.cumulative else {
         throw Rejected(7, .invalidAmount, "Неверная сумма платежа")
     }
@@ -142,7 +142,7 @@ public func verifyIncoming(code: TransactionCode, nodePublicKey: Data, ownId: UU
     return code
 }
 
-/// next точно продолжает prev в цепочке плательщика.
+/// Проверяет, что `next` идет в цепочке плательщика сразу после `prev`.
 public func continues(_ prev: Transaction, _ next: Transaction) -> Bool {
     guard let prevHash = try? prev.txHash() else { return false }
     let (sum, overflow) = prev.cumulative.addingReportingOverflow(next.amount)
@@ -152,17 +152,19 @@ public func continues(_ prev: Transaction, _ next: Transaction) -> Bool {
         && !overflow && next.cumulative == sum
 }
 
-/// tx может быть самым ранним известным платежом плательщика.
-/// seq = 1 — первый платеж: prev_hash нулевой, cumulative = amount.
-/// seq > 1 — до него было seq − 1 платежей не меньше 1 копейки каждый.
+/// Проверяет, что платеж может быть самым ранним из известных у плательщика.
+///
+/// У первого платежа `prevHash` нулевой, а накопленная сумма равна сумме платежа. Если
+/// номер больше 1, до него было `seq − 1` платежей не меньше 1 копейки каждый.
 public func plausibleStart(_ tx: Transaction) -> Bool {
     if tx.seq == 1 { return tx.prevHash == zeroHash && tx.cumulative == tx.amount }
     return Decimal(tx.cumulative) >= Decimal(tx.amount) + Decimal(tx.seq) - 1
 }
 
-/// next может идти после prev в цепочке плательщика (next.seq > prev.seq).
-/// Соседние номера должны точно продолжать друг друга; через пропуск накопленная
-/// сумма обязана вырасти хотя бы на amount и на 1 копейку за каждый пропущенный платеж.
+/// Проверяет, что `next` может стоять в цепочке плательщика после `prev`.
+///
+/// Соседние номера должны точно продолжать друг друга. Если номера пропущены, накопленная
+/// сумма обязана вырасти хотя бы на сумму платежа и на 1 копейку за каждый пропуск.
 public func mayFollow(_ prev: Transaction, _ next: Transaction) -> Bool {
     guard next.payerId == prev.payerId, next.seq > prev.seq else { return false }
     if next.seq == prev.seq + 1 { return continues(prev, next) }
@@ -170,16 +172,18 @@ public func mayFollow(_ prev: Transaction, _ next: Transaction) -> Bool {
     return Decimal(next.cumulative) >= Decimal(prev.cumulative) + Decimal(next.amount) + skipped
 }
 
-// MARK: - Цепочка записей журнала (раздел 5)
+// MARK: - Цепочка записей журнала
 
+/// Цепочка журнала нарушена на записи `index`.
 public struct JournalChainError: Error, Equatable {
     public let index: Int64
     public let message: String
 }
 
-/// Проверить, что записи продолжают цепочку entry_hash без пропусков.
-/// prevEntryHash и firstIndex — последняя подтвержденная узлом запись
-/// (для первой синхронизации — нули). Возвращает entry_hash последней записи.
+/// Проверяет, что записи продолжают цепочку журнала без пропусков.
+///
+/// `prevEntryHash` и `firstIndex` описывают место, с которого начинается проверка: хеш
+/// последней подтвержденной узлом записи и номер следующей. Возвращает хеш последней записи.
 @discardableResult
 public func verifyJournalChain(_ entries: [JournalEntry], prevEntryHash: Data = zeroHash,
                                firstIndex: Int64 = 0) throws -> Data {

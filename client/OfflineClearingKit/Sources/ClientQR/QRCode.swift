@@ -1,6 +1,4 @@
-// Генерация QR-кодов (CoreImage) и чтение QR-кода с готовой картинки (T-13, этап C5).
-// Содержимое кода — текст Base64URL без '=' из ClearingProtocol (PayeeCode, TransactionCode).
-// Камера и распознавание в реальном времени (AVFoundation + Vision) — QRScanner.swift, этап C6.
+// Построение QR-кодов и чтение их с готовой картинки. Чтением с камеры занимается QRScanner.
 import Foundation
 import ClearingProtocol
 #if canImport(CoreImage)
@@ -8,26 +6,28 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 #endif
 
+/// Уровень коррекции ошибок QR-кода.
 public enum QRCorrection: String, Sendable {
-    /// ~15 % избыточности: для кода получателя (около 70 символов).
+    /// Около 15 % избыточности. Подходит для короткого кода получателя.
     case medium = "M"
-    /// ~7 %: для кода транзакции (470 символов), чтобы модули были крупнее.
+    /// Около 7 % избыточности. Код платежа длинный, и так его модули получаются крупнее.
     case low = "L"
 }
 
-/// Вид кода программы по первому байту (docs/02_Протокол.md, раздел 6).
+/// Вид QR-кода программы.
 public enum QRKind: Hashable, Sendable {
     case payee
     case transaction
 }
 
+/// Содержимое QR-кодов программы.
 public enum QRContent {
-    /// Текст QR-кода получателя: тип 0x01 ‖ payee_id ‖ имя, Base64URL.
+    /// Возвращает текст QR-кода получателя.
     public static func payee(id: UUID, name: String) throws -> String {
         try PayeeCode(payeeId: id, name: name).toQR()
     }
 
-    /// Разобрать текст отсканированного кода: получатель или транзакция.
+    /// Прочитанный код: получатель или платеж.
     public enum Scanned: Equatable {
         case payee(PayeeCode)
         case transaction(TransactionCode)
@@ -40,7 +40,7 @@ public enum QRContent {
         }
     }
 
-    /// Вид кода определяется первым байтом (0x01 получатель, 0x02 транзакция).
+    /// Разбирает текст отсканированного кода. Вид определяется по первому байту.
     public static func parse(_ text: String) throws -> Scanned {
         let bytes = try Base64URL.decode(text)
         switch bytes.first {
@@ -52,11 +52,13 @@ public enum QRContent {
 }
 
 #if canImport(CoreImage)
+/// Изображения QR-кодов.
 public enum QRImage {
     private static let context = CIContext(options: [.useSoftwareRenderer: false])
 
-    /// Черно-белая картинка QR-кода, один модуль — scale точек, без полей.
-    /// Показывайте с .interpolation(.none) на белом фоне с отступом.
+    /// Строит черно-белую картинку без полей. Модуль занимает `scale` точек.
+    ///
+    /// Показывать ее нужно на белом фоне с отступом и без сглаживания.
     public static func make(_ text: String, correction: QRCorrection = .medium, scale: CGFloat = 10) -> CGImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
@@ -67,16 +69,15 @@ public enum QRImage {
         return context.createCGImage(output, from: output.extent)
     }
 
-    /// Прочитать QR-коды с картинки (CIDetector). Для самопроверки и тестов:
-    /// в приложении коды читает камера (этап C6).
+    /// Читает QR-коды с картинки. Нужен для самопроверки и тестов.
     public static func read(_ image: CGImage) -> [String] {
-        // Детектору нужны поля вокруг кода: кладем картинку на белый фон с отступом.
+        // Детектору нужны поля вокруг кода, поэтому картинка кладется на белый фон.
         let margin: CGFloat = 40
         let source = CIImage(cgImage: image)
         let background = CIImage(color: .white).cropped(to: source.extent.insetBy(dx: -margin, dy: -margin))
         let padded = source.composited(over: background)
-        // Детектор создается долго (сотни миллисекунд), поэтому один на все вызовы;
-        // features(in:) не рассчитан на одновременные вызовы — по одному под замком.
+        // Детектор создается долго, поэтому он один на все вызовы. Одновременно вызывать его
+        // нельзя, поэтому доступ защищен блокировкой.
         detectorLock.lock()
         defer { detectorLock.unlock() }
         return (detector?.features(in: padded) ?? []).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
@@ -86,8 +87,9 @@ public enum QRImage {
     private static let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: context,
                                              options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
 
-    /// То же, что make, но не на главном потоке: первый вызов поднимает CIContext,
-    /// и экран с кодом не должен ждать этого во время перехода.
+    /// Строит картинку не на главном потоке.
+    ///
+    /// Первый вызов создает `CIContext`, это заметно тормозило бы открытие экрана.
     public static func makeInBackground(_ text: String, correction: QRCorrection = .medium,
                                         scale: CGFloat = 10) async -> CGImage? {
         await Task.detached(priority: .userInitiated) { make(text, correction: correction, scale: scale) }.value

@@ -1,9 +1,11 @@
-// Суммы в копейках: разбор ввода пользователя и вывод в рублях.
 import Foundation
 
+/// Разбор и вывод денежных сумм. Внутри программы суммы хранятся в копейках.
 public enum Money {
-    /// Разобрать сумму в рублях: «150», «150,5», «1 500.75». Не больше двух знаков
-    /// после запятой, результат в копейках от 1 до 2^63 − 1; иначе nil.
+    /// Разбирает сумму в рублях, например «150», «150,5» или «1 500.75».
+    ///
+    /// Возвращает сумму в копейках. Если это не положительная сумма или после запятой больше
+    /// двух знаков, возвращает `nil`.
     public static func parseRubles(_ text: String) -> Int64? {
         let cleaned = text.filter { !$0.isWhitespace && $0 != "₽" }.replacingOccurrences(of: ",", with: ".")
         let parts = cleaned.split(separator: ".", omittingEmptySubsequences: false)
@@ -19,7 +21,7 @@ public enum Money {
         return total
     }
 
-    /// «1 234,50 ₽» (копейки не показываются, если их нет: «1 234 ₽»).
+    /// Форматирует сумму, например «1 234,50 ₽». Нулевые копейки не выводятся.
     public static func format(_ kopecks: Int64) -> String {
         let sign = kopecks < 0 ? "−" : ""
         let value = kopecks.magnitude

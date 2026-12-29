@@ -1,27 +1,28 @@
-// Обмен с REST API узла (docs/07_Архитектура.md, раздел 5; README, «Уточнения API узла»).
+// Клиент REST API узла.
 //
-// Двоичные записи в JSON передаются в обычном Base64. Защищенные запросы
-// подписываются ключом участника: X-Challenge-Id — номер одноразового вызова,
-// X-Signature — подпись r‖s с малым s над nonce ‖ SHA-256(тело запроса байт в байт).
-// X-Key говорит узлу, каким ключом подписан запрос: payment (ключ платежей, Face ID)
-// или sync (ключ синхронизации). X-Sync-Signature — та же строка, подписанная ключом
-// синхронизации: доказывает владение им при регистрации и привязке
-// (README, «Уточнения API узла (этап E)»).
+// Запросы участника подписываются. Клиент получает у узла одноразовый вызов (nonce) и
+// подписывает строку nonce ‖ SHA-256(тело запроса). Подпись передается в заголовках:
+//
+// - X-Challenge-Id: номер вызова;
+// - X-Key: каким ключом подписан запрос, payment или sync;
+// - X-Signature: подпись r‖s с малым s в Base64;
+// - X-Sync-Signature: подпись той же строки ключом синхронизации. Нужна, когда этот ключ
+//   привязывается к участнику, и доказывает владение им.
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
 import ClearingProtocol
 
-/// Ошибка от узла (JSON {code, message}) или сети.
+/// Ошибка обмена с узлом.
 public enum NodeClientError: Error, Equatable, CustomStringConvertible {
-    /// Узел отклонил запрос; message — текст узла для пользователя.
+    /// Узел отклонил запрос. Сообщение предназначено пользователю.
     case node(status: Int, code: String, message: String)
-    /// Узел недоступен или соединение не установлено.
+    /// Нет соединения с узлом.
     case transport(String)
-    /// Ответ узла не прошел проверку клиента.
+    /// Ответ узла не прошел проверку.
     case invalidResponse(String)
-    /// Узел ожидает записи журнала начиная с другого номера (sync_gap).
+    /// Узел ожидает записи журнала с другого номера.
     case syncGap(expectedFrom: Int64, message: String)
 
     public var description: String {
@@ -42,17 +43,17 @@ public enum NodeClientError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// Сведения об узле.
 public struct NodeInfo: Decodable, Equatable, Sendable {
     public let protocolVersion: Int
     public let nodePublicKey: Data
     public let certValidityDays: Int
     public let serverTime: Int64
-    /// Следующий клиринг по расписанию (секунды Unix); nil — расписание выключено
-    /// или узел старше этапа E.
+    /// Время следующего клиринга или `nil`, если расписание выключено.
     public let nextClearingAt: Int64?
 }
 
-/// Ключ, которым подписан запрос к узлу, и значение заголовка X-Key.
+/// Ключ, которым подписывается запрос к узлу.
 public struct RequestKey {
     public enum Kind: String, Sendable {
         case payment
@@ -67,18 +68,20 @@ public struct RequestKey {
         self.signer = signer
     }
 
-    /// Ключ платежей: регистрация, привязка ключа синхронизации, пополнение резерва, /sync как в MVP.
+    /// Ключ платежей. Подходит для любого запроса, требует подтверждения Face ID.
     public static func payment(_ signer: TransactionSigner) -> RequestKey { RequestKey(kind: .payment, signer: signer) }
-    /// Ключ синхронизации: только /sync, без Face ID.
+    /// Ключ синхронизации. Подходит только для синхронизации, работает без подтверждения.
     public static func sync(_ signer: TransactionSigner) -> RequestKey { RequestKey(kind: .sync, signer: signer) }
 }
 
+/// Одноразовый вызов узла для подписи запроса.
 public struct Challenge: Decodable, Equatable, Sendable {
     public let challengeId: UUID
     public let nonce: Data
     public let expiresAt: Int64
 }
 
+/// Сертификат участника в ответе узла.
 public struct CertificateInfo: Decodable, Equatable, Sendable {
     public let certificate: Data
     public let serial: UInt32
@@ -95,6 +98,7 @@ public struct CertificateInfo: Decodable, Equatable, Sendable {
     }
 }
 
+/// Ответ узла на регистрацию.
 public struct RegistrationResponse: Decodable, Equatable, Sendable {
     public let participantId: UUID
     public let certificate: CertificateInfo
@@ -103,12 +107,14 @@ public struct RegistrationResponse: Decodable, Equatable, Sendable {
     public let reserved: Int64
 }
 
+/// Описание ошибки в ответе узла.
 struct ErrorBody: Decodable {
     let code: String
     let message: String
     let expectedFrom: Int64?
 }
 
+/// Ответ узла на пополнение резерва.
 public struct TopUpResponse: Decodable, Equatable, Sendable {
     public let certificate: CertificateInfo
     /// Свободный остаток счета и резерв после пополнения.
@@ -125,7 +131,7 @@ struct RegisterRequest: Encodable {
     let registrationCode: String
     let publicKey: Data
     let reserveAmount: Int64
-    /// Без ключа синхронизации поле не передается (регистрация как в MVP).
+    /// Если ключа синхронизации нет, поле не передается.
     let syncPublicKey: Data?
 }
 
@@ -134,19 +140,20 @@ struct SyncKeyRequest: Encodable {
     let syncPublicKey: Data
 }
 
-/// Ответ POST /participants/sync-key.
+/// Ответ узла на привязку ключа синхронизации.
 public struct SyncKeyResponse: Decodable, Equatable, Sendable {
     public let participantId: UUID
     public let syncPublicKey: Data
 }
 
+/// Выполняет запросы к узлу.
 public final class NodeClient {
     public let baseURL: URL
     private let session: URLSession
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    /// baseURL — адрес узла, например https://192.168.1.10 (путь /api/v1 добавляется сам).
+    /// Параметр `baseURL` содержит адрес узла без пути `/api/v1`.
     public init(baseURL: URL, session: URLSession = .shared) {
         self.baseURL = baseURL
         self.session = session
@@ -157,8 +164,7 @@ public final class NodeClient {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
     }
 
-    /// Разобрать адрес, введенный пользователем: «192.168.1.10», «mac.local:8443»,
-    /// «https://…». Без схемы подставляется https.
+    /// Разбирает адрес, введенный пользователем. Если схема не указана, подставляет https.
     public static func url(from text: String) -> URL? {
         var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         while text.hasSuffix("/") { text.removeLast() }
@@ -179,10 +185,10 @@ public final class NodeClient {
         try await send("POST", "challenges", body: Data(), headers: [:])
     }
 
-    /// Регистрация по коду оператора (US-1). Подпись вызова ключом платежей signer
-    /// доказывает владение ключом; для Secure Enclave здесь появится запрос Face ID / Touch ID.
-    /// syncKey — ключ синхронизации: его открытый ключ уходит в теле, а подпись той же
-    /// строки — в X-Sync-Signature (без Face ID).
+    /// Регистрирует участника по коду оператора.
+    ///
+    /// Ключ `signer` подписывает запрос и становится ключом платежей. Если передан `syncKey`,
+    /// он сразу привязывается как ключ синхронизации.
     public func register(code: String, reserveAmount: Int64, signer: TransactionSigner,
                          syncKey: TransactionSigner? = nil) async throws -> RegistrationResponse {
         let body = try encoder.encode(RegisterRequest(registrationCode: code, publicKey: signer.publicKey,
@@ -191,36 +197,35 @@ public final class NodeClient {
         return try await sendSigned("participants/register", body: body, key: .payment(signer), syncProof: syncKey)
     }
 
-    /// Привязать или заменить ключ синхронизации (POST /participants/sync-key).
-    /// Запрос подписывает ключ платежей (один запрос Face ID), владение ключом
-    /// синхронизации подтверждает X-Sync-Signature.
+    /// Привязывает к участнику ключ синхронизации или заменяет прежний.
+    ///
+    /// Запрос подписывает ключ платежей, поэтому нужно подтверждение Face ID или Touch ID.
     public func bindSyncKey(participantId: UUID, syncKey: TransactionSigner,
                             signer: TransactionSigner) async throws -> SyncKeyResponse {
         let body = try encoder.encode(SyncKeyRequest(participantId: participantId, syncPublicKey: syncKey.publicKey))
         return try await sendSigned("participants/sync-key", body: body, key: .payment(signer), syncProof: syncKey)
     }
 
-    /// Синхронизация (US-6): пакет записей журнала, ответ — квитанция, сертификат, отчет.
-    /// Ключом платежей — одно подтверждение Face ID / Touch ID на запрос, ключом
-    /// синхронизации — без участия пользователя.
+    /// Передает узлу записи журнала. В ответе квитанция, новый сертификат и отчет о клиринге.
     public func sync(_ request: SyncRequest, key: RequestKey) async throws -> SyncResponse {
         try await sendSigned("sync", body: try encoder.encode(request), key: key)
     }
 
-    /// Синхронизация ключом платежей, как в MVP.
+    /// Передает узлу записи журнала, подписывая запрос ключом платежей.
     public func sync(_ request: SyncRequest, signer: TransactionSigner) async throws -> SyncResponse {
         try await sync(request, key: .payment(signer))
     }
 
-    /// Пополнение резерва со свободного счета (US-7): новый сертификат с большим пределом.
-    /// Только ключом платежей: ключ синхронизации узел отклоняет (payment_key_required).
+    /// Переводит сумму со свободного счета в резерв. Узел выдает новый сертификат.
+    ///
+    /// Запрос можно подписать только ключом платежей.
     public func topUp(participantId: UUID, amount: Int64, signer: TransactionSigner) async throws -> TopUpResponse {
         try await sendSigned("reserve/top-up", body: try encoder.encode(TopUpRequest(participantId: participantId,
                                                                                     amount: amount)),
                              key: .payment(signer))
     }
 
-    /// Получить вызов, подписать тело и отправить запрос.
+    /// Получает вызов, подписывает тело и отправляет запрос.
     func sendSigned<T: Decodable>(_ path: String, body: Data, key: RequestKey,
                                   syncProof: TransactionSigner? = nil) async throws -> T {
         let challenge = try await challenge()
@@ -230,8 +235,7 @@ public final class NodeClient {
         return try await send("POST", path, body: body, headers: headers)
     }
 
-    /// Заголовки подписанного запроса: X-Challenge-Id, X-Key, X-Signature и, если
-    /// передан syncProof, X-Sync-Signature над той же строкой nonce ‖ SHA-256(тело).
+    /// Заголовки подписанного запроса. `X-Sync-Signature` добавляется, если задан `syncProof`.
     static func signedHeaders(challenge: Challenge, body: Data, key: RequestKey,
                               syncProof: TransactionSigner?) throws -> [String: String] {
         let signature = try RequestSigning.signatureHeader(signer: key.signer, nonce: challenge.nonce, body: body)

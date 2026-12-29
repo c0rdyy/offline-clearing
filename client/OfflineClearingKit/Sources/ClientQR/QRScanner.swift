@@ -1,8 +1,3 @@
-// Сканер QR-кодов камерой (T-13, этап C6): AVFoundation дает кадры, Vision
-// (VNDetectBarcodesRequest) ищет в них QR-коды, QRScanFilter оставляет коды
-// программы нужного вида. Одинаково работает на iOS (задняя камера) и macOS
-// (встроенная камера). Превью камеры рисует приложение по session.
-// Работает только на устройстве: в Linux-тестах этот файл не собирается.
 #if canImport(AVFoundation) && canImport(Vision) && canImport(Combine)
 import Foundation
 import Combine
@@ -11,6 +6,10 @@ import Vision
 import os
 import ClearingProtocol
 
+/// Сканер QR-кодов: получает кадры с камеры и ищет в них коды программы нужного вида.
+///
+/// После успешного чтения камера останавливается. Изображение камеры приложение показывает
+/// по `session`.
 public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     public enum State: Equatable {
         case idle
@@ -24,15 +23,15 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
     public let session = AVCaptureSession()
 
     @Published public private(set) var state: State = .idle
-    /// Почему последний увиденный код не подошел (или nil).
+    /// Почему последний увиденный код не подошел.
     @Published public private(set) var hint: String?
-    /// Найденный код программы; после него камера останавливается.
+    /// Найденный код. После него камера останавливается.
     @Published public private(set) var result: QRContent.Scanned?
-    /// Текст найденного кода (Base64URL) и время от запуска до распознавания.
+    /// Текст найденного кода и время поиска в секундах.
     @Published public private(set) var text: String?
     @Published public private(set) var seconds: Double?
 
-    // Все поля ниже меняются только на queue.
+    // Поля ниже изменяются только на этой очереди.
     private let queue = DispatchQueue(label: "ru.diplom.OfflineClearing.qrscanner")
     private var filter: QRScanFilter
     private var active = false
@@ -45,7 +44,7 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
         super.init()
     }
 
-    /// Запросить доступ к камере (при первом запуске) и начать сканирование.
+    /// Запрашивает доступ к камере, если его еще нет, и начинает сканирование.
     public func start() {
         result = nil
         text = nil
@@ -64,7 +63,7 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
         }
     }
 
-    /// Остановить камеру (уход с экрана). Найденный результат сохраняется.
+    /// Останавливает камеру. Найденный результат сохраняется.
     public func stop() {
         queue.async {
             self.active = false
@@ -100,8 +99,9 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
         }
     }
 
-    /// iOS: задняя камера (ей наводятся на чужой экран). macOS: встроенная,
-    /// чтобы не подхватить iPhone как камеру Continuity.
+    /// Выбирает камеру: заднюю на iOS, встроенную на macOS.
+    ///
+    /// Встроенная камера задана явно, чтобы Mac не подключил iPhone через Continuity.
     private static func camera() -> AVCaptureDevice? {
         #if os(iOS)
         return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
@@ -116,9 +116,8 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
         session.beginConfiguration()
         defer { session.commitConfiguration() }
         #if os(iOS)
-        // По умолчанию iPhone отдает кадры 1920×1080, и распознавание каждого кадра
-        // нагружает процессор так, что экран подтормаживает. Для QR-кода на экране
-        // телефона в 15–30 см хватает 1280×720.
+        // Кадры 1920×1080 заметно нагружают процессор, и интерфейс начинает тормозить.
+        // Чтобы прочитать код с экрана телефона, хватает 1280×720.
         if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
         #endif
         guard let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) else { return false }
@@ -129,7 +128,7 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
         guard session.canAddOutput(output) else { return false }
         session.addOutput(output)
         #if os(iOS)
-        // Близкий экран телефона: автофокус на ближнюю зону, если камера умеет.
+        // Код показывают на близком расстоянии, поэтому ограничиваем автофокус ближней зоной.
         if device.isAutoFocusRangeRestrictionSupported, (try? device.lockForConfiguration()) != nil {
             device.autoFocusRangeRestriction = .near
             device.unlockForConfiguration()
@@ -138,7 +137,7 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
         return true
     }
 
-    // Вызывается на queue для каждого кадра.
+    /// Обрабатывает кадр с камеры. Система вызывает метод на очереди `queue`.
     public func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                               from connection: AVCaptureConnection) {
         guard active, let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
@@ -151,10 +150,9 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
         case let .accepted(scanned, text):
             active = false
             let elapsed = Date().timeIntervalSince(startedAt)
-            // Камеру останавливаем не внутри обработчика кадра: stopRunning ждет
-            // полной остановки сессии, а вызов из делегата кадров на macOS может
-            // надолго задержать остановку. Отдельной задачей на той же очереди,
-            // после возврата из обработчика; кадры до нее отбрасываются (active).
+            // stopRunning ждет полной остановки сессии. Если вызвать его прямо из обработчика
+            // кадра, на macOS она может надолго задержаться, поэтому остановка идет отдельной
+            // задачей на той же очереди.
             queue.async {
                 let stopping = Date()
                 if self.session.isRunning { self.session.stopRunning() }
@@ -169,7 +167,7 @@ public final class QRScanner: NSObject, ObservableObject, AVCaptureVideoDataOutp
                 }
             }
         case let .rejected(reason):
-            // Подсказку отправляем на главный поток только при изменении, а не на каждом кадре.
+            // Подсказка обновляется только при изменении, а не на каждом кадре.
             guard reason != lastHint else { return }
             lastHint = reason
             publish { $0.hint = reason }

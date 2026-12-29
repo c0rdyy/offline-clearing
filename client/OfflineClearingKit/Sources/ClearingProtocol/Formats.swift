@@ -1,16 +1,19 @@
-// Форматы данных протокола (docs/02_Протокол.md, разделы 2 и 5).
-// Повторяет protocol/formats.py: числа big-endian без знака, суммы в копейках,
-// время в секундах Unix, суммы и время не больше 2^63 − 1.
+// Двоичные форматы протокола (docs/02_Протокол.md, разделы 2 и 5).
+//
+// Числа записываются без знака старшим байтом вперед, суммы хранятся в копейках, время
+// в секундах Unix. Форматы должны совпадать с protocol/formats.py.
 import Foundation
 
+/// Хеш из нулей. Заменяет хеш предыдущей записи в начале цепочки.
 public let zeroHash = Data(count: ProtocolCrypto.hashSize)
 
 private func checkSignatureSize(_ signature: Data) throws {
     guard signature.count == ProtocolCrypto.signatureSize else { throw FormatError("подпись должна занимать 64 байта") }
 }
 
-// MARK: - Сертификат (174 байта)
+// MARK: - Сертификат
 
+/// Сертификат участника: узел подтверждает его ключ и предел трат на срок действия.
 public struct Certificate: Equatable, Sendable {
     public static let bodySize = 110
     public static let size = bodySize + ProtocolCrypto.signatureSize  // 174
@@ -38,7 +41,7 @@ public struct Certificate: Equatable, Sendable {
         self.signature = signature
     }
 
-    /// Поля, над которыми ставится подпись узла.
+    /// Поля, которые подписывает узел.
     public func body() throws -> Data {
         var w = ByteWriter()
         w.u8(version)
@@ -72,15 +75,19 @@ public struct Certificate: Equatable, Sendable {
         signature = r.bytes(ProtocolCrypto.signatureSize)
     }
 
-    /// Подпись узла верна (п. 4.2, проверка 2).
+    /// Проверяет подпись узла.
     public func signatureValid(nodePublicKey: Data) -> Bool {
         guard let body = try? body() else { return false }
         return ProtocolCrypto.verify(publicKey: nodePublicKey, message: body, signature: signature)
     }
 }
 
-// MARK: - Транзакция (177 байт)
+// MARK: - Транзакция
 
+/// Платеж, подписанный плательщиком.
+///
+/// Платежи одного плательщика образуют цепочку: `seq` растет на единицу, `cumulative`
+/// накапливает сумму всех платежей, `prevHash` хранит хеш предыдущей транзакции.
 public struct Transaction: Equatable, Sendable {
     public static let bodySize = 113
     public static let size = bodySize + ProtocolCrypto.signatureSize  // 177
@@ -114,7 +121,7 @@ public struct Transaction: Equatable, Sendable {
         self.signature = signature
     }
 
-    /// Поля, над которыми ставится подпись плательщика.
+    /// Поля, которые подписывает плательщик.
     public func body() throws -> Data {
         guard seq >= 1 else { throw FormatError("seq начинается с 1") }
         var w = ByteWriter()
@@ -136,7 +143,7 @@ public struct Transaction: Equatable, Sendable {
         return try body() + signature
     }
 
-    /// SHA-256 от всех полей вместе с подписью.
+    /// SHA-256 всей транзакции вместе с подписью.
     public func txHash() throws -> Data {
         ProtocolCrypto.sha256(try toBytes())
     }
@@ -164,19 +171,20 @@ public struct Transaction: Equatable, Sendable {
 
 // MARK: - QR-коды
 
+/// Виды QR-кодов программы. Вид записан в первом байте.
 public enum QRType {
     public static let payee: UInt8 = 0x01
     public static let transaction: UInt8 = 0x02
-    /// Требование ТЗ к размеру QR-кода.
+    /// Наибольший размер содержимого QR-кода.
     public static let maxBytes = 1024
 }
 
-/// Короткий код для сверки: первые 4 символа идентификатора в hex, заглавными.
+/// Короткий код для сверки вслух: первые 4 шестнадцатеричных символа идентификатора.
 public func shortCode(_ participantId: UUID) -> String {
     String(participantId.bytes.hex.prefix(4)).uppercased()
 }
 
-/// Код получателя: тип ‖ payee_id ‖ имя в UTF-8 (от 1 до 32 байт).
+/// Содержимое QR-кода получателя: вид кода, идентификатор и имя в UTF-8, от 1 до 32 байт.
 public struct PayeeCode: Equatable, Sendable {
     public static let nameMaxBytes = 32
 
@@ -216,7 +224,7 @@ public struct PayeeCode: Equatable, Sendable {
     public init(qr: String) throws { try self.init(bytes: Base64URL.decode(qr)) }
 }
 
-/// Код транзакции: тип ‖ транзакция (177) ‖ сертификат плательщика (174) = 352 байта.
+/// Содержимое QR-кода платежа: вид кода, транзакция и сертификат плательщика.
 public struct TransactionCode: Equatable, Sendable {
     public static let size = 1 + Transaction.size + Certificate.size  // 352
 
@@ -245,18 +253,20 @@ public struct TransactionCode: Equatable, Sendable {
     public init(qr: String) throws { try self.init(bytes: Base64URL.decode(qr)) }
 }
 
-// MARK: - Запись локального журнала
+// MARK: - Запись журнала
 
+/// Направление платежа относительно владельца журнала.
 public enum Direction: String, Sendable, Codable {
-    case outgoing = "out"  // отправленный платеж
-    case incoming = "in"   // полученный платеж
+    case outgoing = "out"
+    case incoming = "in"
 
     public var byte: UInt8 { self == .outgoing ? 0x01 : 0x02 }
 }
 
-/// entry_hash = SHA-256(prev_entry_hash ‖ направление ‖ tx_hash ‖ время записи).
-/// Направление занимает 1 байт (0x01 out, 0x02 in), время записи 8 байт.
-/// У первой записи журнала prev_entry_hash — 32 нулевых байта.
+/// Вычисляет хеш записи журнала, который связывает ее с предыдущей.
+///
+/// Формула: SHA-256(prev_entry_hash ‖ направление ‖ tx_hash ‖ время записи). Направление
+/// занимает 1 байт, время 8 байт. Для первой записи `prevEntryHash` равен `zeroHash`.
 public func entryHash(prevEntryHash: Data, direction: Direction, txHash: Data, recordedAt: Int64) throws -> Data {
     guard prevEntryHash.count == ProtocolCrypto.hashSize, txHash.count == ProtocolCrypto.hashSize else {
         throw FormatError("хеши должны занимать 32 байта")
@@ -269,15 +279,16 @@ public func entryHash(prevEntryHash: Data, direction: Direction, txHash: Data, r
     return ProtocolCrypto.sha256(w.data)
 }
 
+/// Запись локального журнала.
 public struct JournalEntry: Equatable, Sendable {
-    /// Номер записи, с 0.
+    /// Порядковый номер, начиная с 0.
     public var index: Int64
     public var direction: Direction
-    /// Двоичная запись транзакции, 177 байт.
+    /// Транзакция в двоичном виде.
     public var tx: Data
     public var recordedAt: Int64
     public var entryHash: Data
-    /// Для входящих: сертификат плательщика, 174 байта.
+    /// Сертификат плательщика. Есть только у входящих платежей.
     public var payerCertificate: Data?
 
     public init(index: Int64, direction: Direction, tx: Data, recordedAt: Int64, entryHash: Data,
@@ -292,7 +303,9 @@ public struct JournalEntry: Equatable, Sendable {
 
     public var txHash: Data { ProtocolCrypto.sha256(tx) }
 
-    /// Следующая запись журнала после prev (nil — первая запись).
+    /// Создает запись, которая продолжает журнал после `prev`.
+    ///
+    /// Для первой записи `prev` равен `nil`.
     public static func append(after prev: JournalEntry?, direction: Direction, tx: Data, recordedAt: Int64,
                               payerCertificate: Data? = nil) throws -> JournalEntry {
         let hash = try ClearingProtocol.entryHash(prevEntryHash: prev?.entryHash ?? zeroHash, direction: direction,

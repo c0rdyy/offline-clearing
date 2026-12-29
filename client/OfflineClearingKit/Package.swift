@@ -1,8 +1,6 @@
 // swift-tools-version:5.9
-// Модуль протокола клиента: форматы, проверки и криптография из docs/02_Протокол.md.
-// На iOS и macOS используется CryptoKit, внешних зависимостей нет. На Linux
-// (только для запуска тестов без Mac) вместо CryptoKit подключается swift-crypto
-// с тем же интерфейсом.
+// На iOS и macOS внешних зависимостей нет, используется CryptoKit. На Linux вместо него
+// подключается swift-crypto с тем же интерфейсом: он нужен, чтобы запускать тесты без Mac.
 import PackageDescription
 
 var dependencies: [Package.Dependency] = []

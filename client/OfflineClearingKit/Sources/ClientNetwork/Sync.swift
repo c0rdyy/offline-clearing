@@ -1,17 +1,15 @@
-// Синхронизация журнала с узлом (docs/05_Клиент.md, раздел 4; docs/07_Архитектура.md,
-// раздел 5; US-6; этап C10).
+// Синхронизация журнала с узлом.
 //
-// Записи уходят начиная с первой неподтвержденной, пакетами до 500. После каждого
-// пакета узел присылает подписанную квитанцию, и записи до номера в квитанции
-// получают статус «синхронизирована». Если связь оборвалась, следующая синхронизация
-// начинается с первой неподтвержденной записи: узел отбрасывает уже принятые
-// (повтор безопасен), поэтому записи не теряются и не дублируются.
+// Записи отправляются пакетами, начиная с первой неподтвержденной. На каждый пакет узел
+// отвечает подписанной квитанцией. Если связь оборвалась, записи отправляются повторно:
+// уже принятые узел пропускает, поэтому ничего не теряется и не удваивается.
 import Foundation
 import ClearingProtocol
 import ClientJournal
 
-// MARK: - Запрос и ответ /sync
+// MARK: - Запрос и ответ
 
+/// Запись журнала в запросе синхронизации.
 public struct SyncEntry: Encodable, Equatable, Sendable {
     public let index: Int64
     public let direction: String
@@ -30,6 +28,7 @@ public struct SyncEntry: Encodable, Equatable, Sendable {
     }
 }
 
+/// Запрос синхронизации: пакет записей журнала.
 public struct SyncRequest: Encodable, Equatable, Sendable {
     public let participantId: UUID
     public let fromIndex: Int64
@@ -37,12 +36,14 @@ public struct SyncRequest: Encodable, Equatable, Sendable {
     public let knownClearingRunId: Int64?
 }
 
+/// Ответ узла на синхронизацию.
 public struct SyncResponse: Decodable, Equatable, Sendable {
     public struct Receipt: Decodable, Equatable, Sendable {
-        /// Квитанция целиком (130 байт); остальные поля ответа — ее копия для удобства.
+        /// Квитанция в двоичном виде.
         public let raw: Data
     }
 
+    /// Запись, которую узел отклонил, и причина отказа.
     public struct RejectedEntry: Decodable, Equatable, Sendable {
         public let index: Int64
         public let code: String
@@ -57,12 +58,11 @@ public struct SyncResponse: Decodable, Equatable, Sendable {
     public let duplicates: Int
     public let rejected: [RejectedEntry]
     public let clearingReport: ClearingReport?
-    /// Следующий клиринг по расписанию (секунды Unix); nil — расписание выключено
-    /// или узел старше этапа E.
+    /// Время следующего клиринга или `nil`, если расписание выключено.
     public let nextClearingAt: Int64?
 }
 
-/// Отчет о последнем клиринге с участием участника (docs/04_Клиринг.md, раздел 4).
+/// Отчет о последнем клиринге, в котором участвовал участник.
 public struct ClearingReport: Codable, Equatable, Sendable {
     public struct Transfer: Codable, Equatable, Sendable {
         public let debtorId: UUID
@@ -72,22 +72,20 @@ public struct ClearingReport: Codable, Equatable, Sendable {
 
     public let runId: Int64
     public let finishedAt: Int64
-    /// Сколько участник заплатил и получил в сеансе, и чистая позиция (received − paid).
+    /// Сколько заплачено и получено в этом клиринге и разница между ними.
     public let paid: Int64
     public let received: Int64
     public let net: Int64
     public let transfers: [Transfer]
-    /// Счет участника после клиринга: свободный остаток и резерв.
+    /// Свободный остаток счета и резерв после клиринга.
     public let balance: Int64
     public let reserved: Int64
     public let clearedPaid: Int64
-    /// tx_hash (SHA-256 всех 177 байт с подписью) транзакций участника, исполненных
-    /// после известного клиенту сеанса.
+    /// Хеши транзакций, исполненных после последнего известного клиенту клиринга.
     public let clearedTxHashes: [Data]
 }
 
-/// Транспорт синхронизации: NodeClient в приложении, имитация узла в тестах.
-/// key — ключ платежей или ключ синхронизации (заголовок X-Key).
+/// Отправка запроса синхронизации. В тестах узел заменяет имитация.
 public protocol SyncTransport {
     func sync(_ request: SyncRequest, key: RequestKey) async throws -> SyncResponse
 }
@@ -96,12 +94,13 @@ extension NodeClient: SyncTransport {}
 
 // MARK: - Состояние синхронизации на устройстве
 
+/// Сведения о последней синхронизации.
 public struct SyncState: Codable, Equatable, Sendable {
     public var lastSyncAt: Int64?
-    /// Последняя квитанция узла (130 байт).
+    /// Последняя квитанция узла.
     public var lastReceipt: Data?
     public var lastReport: ClearingReport?
-    /// Следующий клиринг по расписанию из последнего ответа узла.
+    /// Время следующего клиринга по расписанию.
     public var nextClearingAt: Int64?
 
     public var knownClearingRunId: Int64? { lastReport?.runId }
@@ -109,6 +108,7 @@ public struct SyncState: Codable, Equatable, Sendable {
     public init() {}
 }
 
+/// Место хранения состояния синхронизации.
 public protocol SyncStateStore: AnyObject {
     func load() -> SyncState
     func save(_ state: SyncState)
@@ -143,30 +143,31 @@ public final class UserDefaultsSyncStateStore: SyncStateStore {
 
 // MARK: - Синхронизация
 
+/// Результат синхронизации.
 public struct SyncOutcome: Equatable, Sendable {
-    /// Сколько пакетов отправлено и сколько записей в них было.
+    /// Число отправленных пакетов и записей в них.
     public var batches = 0
     public var sentEntries = 0
-    /// Сохранено узлом впервые и отброшено как уже известные.
+    /// Сколько записей узел сохранил и сколько уже знал.
     public var stored = 0
     public var duplicates = 0
     public var rejected: [SyncResponse.RejectedEntry] = []
-    /// Число записей журнала, принятых узлом по последней квитанции.
+    /// Сколько всего записей журнала принял узел.
     public var acceptedCount: Int64 = 0
     public var receipt: SyncReceipt?
-    /// Новый сертификат сохранен в профиле (nil — узел не выдал: участник приостановлен).
+    /// Новый сертификат или `nil`, если участник приостановлен.
     public var certificate: Certificate?
     public var suspendedMessage: String?
-    /// Отчет о клиринге, если он новее известного устройству.
+    /// Отчет о клиринге, которого на устройстве еще не было.
     public var newReport: ClearingReport?
     public var clearedCount = 0
-    /// Записи, которые эта синхронизация перевела в «исполнена» (по ним — уведомление, этап E10).
-    /// Если между синхронизациями прошло несколько сеансов клиринга, здесь записи всех сеансов.
+    /// Записи, которые стали исполненными. Могут относиться к нескольким клирингам.
     public var clearedRecords: [JournalRecord] = []
-    /// Следующий клиринг по расписанию; nil — расписание выключено.
+    /// Время следующего клиринга или `nil`, если расписание выключено.
     public var nextClearingAt: Int64?
 }
 
+/// Ошибка проверки ответа узла.
 public enum SyncError: Error, Equatable, CustomStringConvertible {
     case receipt(String)
     case journalAhead
@@ -179,6 +180,7 @@ public enum SyncError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// Передает журнал на узел и сохраняет полученные сертификат и отчет.
 public final class Synchronizer {
     public static let batchSize = 500
 
@@ -205,18 +207,16 @@ public final class Synchronizer {
         return records.first { $0.status == .unsynced }?.index ?? Int64(records.count)
     }
 
-    /// Синхронизация ключом платежей, как в MVP: Face ID на каждый пакет.
+    /// Синхронизирует журнал, подписывая каждый пакет ключом платежей.
     @MainActor
     public func run(profile: ParticipantProfile, signer: TransactionSigner,
                     now: Int64 = Int64(Date().timeIntervalSince1970)) async throws -> SyncOutcome {
         try await run(profile: profile, key: .payment(signer), now: now)
     }
 
-    /// Передать журнал, проверить квитанции, сохранить новый сертификат и отчет.
-    /// key — ключ синхронизации (без Face ID) или ключ платежей.
+    /// Синхронизирует журнал.
     ///
-    /// Журнал (SwiftData) читается и меняется только на главном потоке; запрос к узлу
-    /// идет в фоне, подпись запроса тоже (внутри NodeClient).
+    /// Журнал читается и изменяется на главном потоке, подпись и запросы выполняются в фоне.
     @MainActor
     public func run(profile: ParticipantProfile, key: RequestKey,
                     now: Int64 = Int64(Date().timeIntervalSince1970)) async throws -> SyncOutcome {
@@ -235,8 +235,8 @@ public final class Synchronizer {
             do {
                 response = try await transport.sync(request, key: key)
             } catch let NodeClientError.syncGap(expected, _) where expected < from && !restartedAfterGap {
-                // Узел потерял часть принятых записей (например, восстановлен из копии):
-                // отправляем еще раз с номера, который он ждет.
+                // Узел потерял часть записей, например после восстановления из копии.
+                // Отправляем их снова с номера, который он ждет.
                 restartedAfterGap = true
                 from = expected
                 continue
@@ -281,8 +281,9 @@ public final class Synchronizer {
         return outcome
     }
 
-    /// Квитанция подписана узлом, выдана этому участнику и совпадает с журналом;
-    /// записи до нее получают статус «синхронизирована».
+    /// Проверяет квитанцию и отмечает подтвержденные записи.
+    ///
+    /// Квитанция должна быть подписана узлом, выдана этому участнику и совпадать с журналом.
     @MainActor
     private func check(_ raw: Data, profile: ParticipantProfile) throws -> SyncReceipt {
         let receipt: SyncReceipt
@@ -310,8 +311,8 @@ public final class Synchronizer {
         guard cert.signatureValid(nodePublicKey: profile.nodePublicKey) else {
             throw NodeClientError.invalidResponse("сертификат не подписан ключом узла")
         }
-        // Запрос мог подписать ключ синхронизации, а в сертификате всегда ключ платежей:
-        // сравниваем с ключом из текущего сертификата профиля.
+        // Запрос мог подписать ключ синхронизации, а в сертификате всегда ключ платежей,
+        // поэтому сравниваем с ключом из прежнего сертификата.
         let paymentKey = try profile.parsedCertificate().publicKey
         guard cert.participantId == profile.participantId, cert.publicKey == paymentKey else {
             throw NodeClientError.invalidResponse("сертификат выдан не этому устройству")

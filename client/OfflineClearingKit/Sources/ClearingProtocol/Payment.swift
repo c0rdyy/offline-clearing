@@ -1,6 +1,5 @@
-// Оформление платежа плательщиком (docs/02_Протокол.md, п. 4.1).
-// Повторяет protocol/payment.py. Клиент обязан записать возвращенную
-// транзакцию в журнал до показа QR-кода.
+// Создание платежа плательщиком (docs/02_Протокол.md, п. 4.1).
+// Правила должны совпадать с protocol/payment.py.
 import Foundation
 #if canImport(CryptoKit)
 import CryptoKit
@@ -9,22 +8,22 @@ import Crypto
 #endif
 
 /// Ключ, которым плательщик подписывает транзакции.
-/// В приложении это ключ в Secure Enclave (этап C2), в тестах — программный ключ.
 public protocol TransactionSigner {
-    /// Открытый ключ, 65 байт X9.63.
+    /// Открытый ключ в формате X9.63, 65 байт.
     var publicKey: Data { get }
-    /// Подпись r‖s над сообщением (SHA-256 считается внутри). Малый s не обязателен:
-    /// createPayment нормализует подпись сам.
+    /// Подписывает сообщение и возвращает r‖s. SHA-256 вычисляется внутри.
+    ///
+    /// Малый s не обязателен, подпись нормализует вызывающий код.
     func sign(_ message: Data) throws -> Data
 }
 
-/// Программный ключ P-256: для тестов и отладки в симуляторе.
+/// Программный ключ P-256 для тестов и отладки в симуляторе.
 public struct SoftwareSigner: TransactionSigner {
     public let key: P256.Signing.PrivateKey
 
     public init(key: P256.Signing.PrivateKey = P256.Signing.PrivateKey()) { self.key = key }
 
-    /// Ключ из закрытого скаляра (32 байта), как в test-vectors/keys.json.
+    /// Создает ключ из 32 байт закрытого значения.
     public init(privateScalar: Data) throws {
         self.key = try P256.Signing.PrivateKey(rawRepresentation: privateScalar)
     }
@@ -36,7 +35,7 @@ public struct SoftwareSigner: TransactionSigner {
     }
 }
 
-/// Отказ в оформлении платежа до подписи.
+/// Причина, по которой платеж нельзя создать. Возникает до подписи.
 public struct PaymentError: Error, Equatable {
     public enum Code: String, Sendable {
         case wrongKey = "wrong_key"
@@ -58,15 +57,16 @@ public struct PaymentError: Error, Equatable {
     }
 }
 
-/// Доступный остаток лимита: spend_cap − cumulative.
+/// Остаток, доступный для оплаты: предел сертификата минус сумма всех прошлых платежей.
 public func availableLimit(certificate: Certificate, lastTransaction: Transaction?) -> Int64 {
     max(certificate.spendCap - (lastTransaction?.cumulative ?? 0), 0)
 }
 
-/// Проверить условия п. 4.1 и подписать новую транзакцию.
+/// Проверяет условия платежа и подписывает новую транзакцию.
 ///
-/// lastTransaction — последняя собственная исходящая транзакция плательщика
-/// (под любым сертификатом) или nil, если платежей еще не было.
+/// Вызывающий код должен записать транзакцию в журнал до показа QR-кода.
+/// `lastTransaction` содержит последний платеж этого плательщика под любым сертификатом,
+/// а если платежей еще не было, равен `nil`.
 public func createPayment(
     signer: TransactionSigner,
     certificate cert: Certificate,

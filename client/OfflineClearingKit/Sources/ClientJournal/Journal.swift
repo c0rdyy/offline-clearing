@@ -1,18 +1,15 @@
-// Локальный журнал транзакций клиента (docs/02_Протокол.md, раздел 5; docs/05_Клиент.md, раздел 4).
+// Локальный журнал платежей (docs/02_Протокол.md, раздел 5).
 //
-// Журнал только дополняется. Каждая запись связана с предыдущей через
-// entry_hash = SHA-256(prev_entry_hash ‖ направление ‖ tx_hash ‖ время записи),
-// номера идут с 0 без пропусков. Плательщик записывает транзакцию до показа
-// QR-кода, получатель — до сообщения «Платеж принят»: append возвращает
-// управление только после сохранения.
+// Журнал только дополняется. Каждая запись содержит хеш предыдущей, поэтому изменение или
+// удаление записи обнаруживается при проверке цепочки.
 import Foundation
 import ClearingProtocol
 
-/// Статус записи для пользователя (US-5).
+/// Статус записи журнала.
 public enum JournalStatus: Int, Sendable, Comparable {
-    case unsynced = 0  // не синхронизирована
-    case synced = 1    // узел принял журнал до этой записи (квитанция)
-    case cleared = 2   // транзакция исполнена клирингом
+    case unsynced = 0  // хранится только на устройстве
+    case synced = 1  // узел подтвердил прием квитанцией
+    case cleared = 2  // исполнена в клиринге
 
     public var title: String {
         switch self {
@@ -25,7 +22,7 @@ public enum JournalStatus: Int, Sendable, Comparable {
     public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 }
 
-/// Запись журнала вместе со статусом.
+/// Запись журнала и ее статус.
 public struct JournalRecord: Equatable, Sendable {
     public var entry: JournalEntry
     public var status: JournalStatus
@@ -39,20 +36,21 @@ public struct JournalRecord: Equatable, Sendable {
     public var direction: Direction { entry.direction }
     public var txHash: Data { entry.txHash }
 
-    /// Разобранная транзакция; nil только если запись повреждена.
+    /// Транзакция или `nil`, если запись повреждена.
     public var transaction: Transaction? { try? Transaction(bytes: entry.tx) }
 }
 
-/// Где хранятся записи: SwiftData в приложении, память в тестах.
+/// Место хранения записей журнала.
 public protocol JournalStorage: AnyObject {
-    /// Последняя запись (с наибольшим номером).
+    /// Запись с наибольшим номером.
     func lastRecord() throws -> JournalRecord?
-    /// Записи с номерами от index включительно, по возрастанию номера.
+    /// Записи начиная с номера `index`, по возрастанию номера.
     func records(from index: Int64) throws -> [JournalRecord]
-    /// Сохранить новую запись. Возвращает управление только после записи на диск.
-    /// Запись с уже существующим номером должна отклоняться.
+    /// Сохраняет новую запись на диск до возврата из метода.
+    ///
+    /// Запись с уже занятым номером должна отклоняться.
     func insert(_ record: JournalRecord) throws
-    /// Повысить статус записей (статус не понижается).
+    /// Повышает статус подходящих записей. Понизить статус нельзя.
     func updateStatus(_ status: JournalStatus, where predicate: (JournalRecord) -> Bool) throws
 }
 
@@ -70,6 +68,7 @@ public enum JournalError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// Журнал платежей участника.
 public final class Journal {
     public let storage: JournalStorage
 
@@ -79,14 +78,15 @@ public final class Journal {
 
     // MARK: Запись
 
-    /// Записать свою исходящую транзакцию. Вызывается до показа QR-кода.
+    /// Записывает свой платеж. Вызывается до показа QR-кода.
     @discardableResult
     public func appendOutgoing(_ tx: Transaction, recordedAt: Int64) throws -> JournalRecord {
         try append(direction: .outgoing, tx: try tx.toBytes(), recordedAt: recordedAt, payerCertificate: nil)
     }
 
-    /// Записать принятую транзакцию с сертификатом плательщика.
-    /// Вызывается после verifyIncoming и до сообщения «Платеж принят».
+    /// Записывает принятый платеж вместе с сертификатом плательщика.
+    ///
+    /// Вызывается после проверки платежа и до сообщения о приеме.
     @discardableResult
     public func appendIncoming(_ code: TransactionCode, recordedAt: Int64) throws -> JournalRecord {
         try append(direction: .incoming, tx: try code.transaction.toBytes(), recordedAt: recordedAt,
@@ -115,20 +115,19 @@ public final class Journal {
         try storage.records(from: index)
     }
 
-    /// Последняя собственная исходящая транзакция (наибольший seq) — для createPayment.
+    /// Последний исходящий платеж. Новый платеж должен продолжать его цепочку.
     public func lastOutgoingTransaction() throws -> Transaction? {
         try records().filter { $0.direction == .outgoing }
             .compactMap(\.transaction)
             .max { $0.seq < $1.seq }
     }
 
-    /// Последняя запись журнала, если это исходящий платеж: после перезапуска
-    /// приложение предлагает показать его QR-код снова (C7).
+    /// Последняя запись журнала.
     public func lastRecord() throws -> JournalRecord? {
         try storage.lastRecord()
     }
 
-    /// Данные для проверок 8 и 9 получателя.
+    /// Сведения для проверки повтора и порядка входящих платежей.
     public func receiverJournal() throws -> ReceiverJournal {
         var journal = ReceiverJournal()
         for record in try records() where record.direction == .incoming {
@@ -144,7 +143,7 @@ public final class Journal {
 
     // MARK: Проверка и статусы
 
-    /// Проверить цепочку entry_hash всего журнала. Возвращает entry_hash последней записи.
+    /// Проверяет цепочку хешей всего журнала и возвращает хеш последней записи.
     @discardableResult
     public func verifyChain() throws -> Data {
         do {
@@ -154,18 +153,18 @@ public final class Journal {
         }
     }
 
-    /// Узел принял записи с номерами 0…index (квитанция синхронизации).
+    /// Отмечает записи до номера `index` включительно как принятые узлом.
     public func markSynced(upTo index: Int64) throws {
         try storage.updateStatus(.synced) { $0.index <= index }
     }
 
-    /// Транзакции исполнены клирингом (cleared_tx_hashes из отчета).
+    /// Отмечает записи с этими транзакциями как исполненные в клиринге.
     public func markCleared(txHashes: Set<Data>) throws {
         try storage.updateStatus(.cleared) { txHashes.contains($0.txHash) }
     }
 }
 
-/// Хранилище в памяти для тестов и превью.
+/// Хранилище в памяти для тестов и предпросмотра.
 public final class InMemoryJournalStorage: JournalStorage {
     private var items: [JournalRecord] = []
 
@@ -191,7 +190,7 @@ public final class InMemoryJournalStorage: JournalStorage {
         }
     }
 
-    /// Только для тестов: подменить запись, чтобы проверить обнаружение порчи.
+    /// Изменяет запись в обход правил журнала. Нужно тестам, чтобы проверить поиск повреждений.
     public func tamper(index: Int64, _ change: (inout JournalRecord) -> Void) {
         if let i = items.firstIndex(where: { $0.index == index }) { change(&items[i]) }
     }
