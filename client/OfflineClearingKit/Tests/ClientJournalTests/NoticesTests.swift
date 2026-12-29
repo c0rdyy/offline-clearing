@@ -1,4 +1,3 @@
-// Тексты уведомлений (docs/10, п. 5.2, В6; этап E10).
 import Foundation
 import XCTest
 @testable import ClearingProtocol
@@ -73,19 +72,19 @@ final class NoticesTests: XCTestCase {
 
     func testCertificateExpiring() throws {
         let now: Int64 = 1_760_000_000
-        // Сертификат на 7 дней: предупреждение за сутки до конца.
+        // Сертификат на 7 дней: предупреждение за сутки до окончания.
         let week = try XCTUnwrap(Notices.certificateExpiring(validFrom: now, validUntil: now + 7 * 86_400, now: now, scheduledFor: nil))
         XCTAssertEqual(week.fireAt, now + 6 * 86_400)
         XCTAssertEqual(week.notice.kind, .certificateExpiring)
         XCTAssertEqual(week.notice.title, "Сертификат истекает в течение суток")
-        // Для того же срока уже назначено: не повторять.
+        // Для этого срока предупреждение уже назначено.
         XCTAssertNil(Notices.certificateExpiring(validFrom: now, validUntil: now + 7 * 86_400, now: now, scheduledFor: now + 7 * 86_400))
-        // Осталось меньше суток: сразу.
+        // Осталось меньше суток: предупреждение нужно показать сразу.
         XCTAssertEqual(Notices.certificateExpiring(validFrom: now + 3_600 - 7 * 86_400, validUntil: now + 3_600, now: now, scheduledFor: nil)?.fireAt, now)
-        // Сертификат на 1 день: за четверть срока, а не сразу после синхронизации.
+        // Сертификат на 1 день: предупреждение за четверть срока.
         XCTAssertEqual(Notices.certificateExpiring(validFrom: now, validUntil: now + 86_400, now: now,
                                                    scheduledFor: nil)?.fireAt, now + 64_800)
-        // Уже истек: главный экран показывает это сам.
+        // Сертификат уже истек, предупреждать поздно.
         XCTAssertNil(Notices.certificateExpiring(validFrom: now - 7 * 86_400, validUntil: now - 1, now: now, scheduledFor: nil))
     }
 }

@@ -1,5 +1,5 @@
-// Журнал клиента: запись, чтение, проверка цепочки (этап C3).
-// Одни и те же проверки выполняются над хранилищем в памяти и, на Mac, над SwiftData.
+// Журнал: запись, чтение, проверка цепочки. Проверки выполняются и для хранилища в памяти,
+// и для SwiftData, если она доступна.
 import Foundation
 import XCTest
 @testable import ClearingProtocol
@@ -17,7 +17,7 @@ final class JournalTests: XCTestCase {
         return list
     }
 
-    // Сценарий: A платит B два раза, B платит A один раз; журнал A.
+    /// A дважды платит B, затем B платит A. Проверяется журнал A.
     private struct World {
         let node = SoftwareSigner()
         let a = SoftwareSigner(), b = SoftwareSigner()
@@ -48,7 +48,7 @@ final class JournalTests: XCTestCase {
                                         payeeId: world.bId, amount: 1000, now: world.now)
             try journal.appendOutgoing(tx1, recordedAt: world.now)
 
-            // Входящий платеж от B проходит проверку получателя и записывается с сертификатом.
+            // Входящий платеж от B проверяется и записывается вместе с сертификатом.
             let txB = try createPayment(signer: world.b, certificate: world.certB, lastTransaction: nil,
                                         payeeId: world.aId, amount: 300, now: world.now + 5)
             let code = try verifyIncoming(qr: try TransactionCode(transaction: txB, certificate: world.certB).toQR(),
@@ -72,13 +72,14 @@ final class JournalTests: XCTestCase {
             XCTAssertEqual(try journal.lastRecord()?.index, 2, name)
             XCTAssertEqual(try journal.records(from: 1).map(\.index), [1, 2], name)
 
-            // Цепочка совпадает с эталонной функцией и с построением через JournalEntry.append.
+            // Последний хеш совпадает с результатом проверки цепочки и с построением записей
+            // вручную.
             let last = try journal.verifyChain()
             XCTAssertEqual(last, records[2].entry.entryHash, name)
             XCTAssertEqual(try verifyJournalChain(Array(records.dropFirst()).map(\.entry),
                                                   prevEntryHash: records[0].entry.entryHash, firstIndex: 1), last, name)
 
-            // Повтор входящего: проверка 8 по журналу и защита самого журнала.
+            // Повтор отклоняют и проверка получателя, и сам журнал.
             XCTAssertThrowsError(try verifyIncoming(code: code, nodePublicKey: world.node.publicKey, ownId: world.aId,
                                                     now: world.now + 7, journal: try journal.receiverJournal()), name) {
                 XCTAssertEqual(($0 as? Rejected)?.code, .duplicate)
@@ -89,7 +90,7 @@ final class JournalTests: XCTestCase {
             XCTAssertThrowsError(try journal.appendOutgoing(tx1, recordedAt: world.now + 7), name)
             XCTAssertEqual(try journal.records().count, 3, name)
 
-            // Статусы: квитанция до записи 1, затем клиринг исполнил tx1.
+            // Узел принял записи 0 и 1, затем клиринг исполнил первый платеж.
             XCTAssertEqual(try journal.unsyncedCount(), 3, name)
             try journal.markSynced(upTo: 1)
             XCTAssertEqual(try journal.records().map(\.status), [.synced, .synced, .unsynced], name)
@@ -129,7 +130,7 @@ final class JournalTests: XCTestCase {
     }
 
     #if canImport(SwiftData)
-    /// Записи переживают пересоздание хранилища поверх того же файла.
+    /// Записи сохраняются на диске и читаются новым хранилищем.
     func testSwiftDataPersistsOnDisk() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

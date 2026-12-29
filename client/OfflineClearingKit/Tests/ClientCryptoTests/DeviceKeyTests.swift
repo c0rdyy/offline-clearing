@@ -3,7 +3,7 @@ import XCTest
 @testable import ClearingProtocol
 @testable import ClientCrypto
 
-/// Ключ, который всегда отдает подпись с большим s, как иногда делает Secure Enclave.
+/// Ключ, который всегда возвращает подпись с большим s, как иногда делает Secure Enclave.
 private struct HighSSigner: TransactionSigner {
     let inner = SoftwareSigner()
     var publicKey: Data { inner.publicKey }
@@ -23,7 +23,7 @@ final class DeviceKeyTests: XCTestCase {
                 XCTAssertEqual($0 as? DeviceKeyError, .secureEnclaveUnavailable)
             }
         }
-        // Программный ключ, сохраненный в отладке, не загружается в сборке без разрешения.
+        // Программный ключ, созданный в отладочной сборке, не загружается там, где он запрещен.
         let debug = DeviceKeyManager(store: store, allowSoftwareKey: true)
         if !DeviceKeyManager.secureEnclaveAvailable {
             XCTAssertEqual(try debug.create().kind, .software)
@@ -58,8 +58,7 @@ final class DeviceKeyTests: XCTestCase {
         }
     }
 
-    /// Подпись с большим s (как от Secure Enclave) после createPayment и
-    /// RequestSigning становится малой и проходит строгую проверку.
+    /// Подпись с большим s приводится к малому и проходит строгую проверку.
     func testHighSIsNormalized() throws {
         let signer = HighSSigner()
         let message = Data("abc".utf8)
@@ -83,7 +82,7 @@ final class DeviceKeyTests: XCTestCase {
 }
 
 final class BenchmarkKeyTests: XCTestCase {
-    /// Ключ для замеров подписывает платежи и не сохраняется в хранилище.
+    /// Ключ для замеров подписывает платежи, но не сохраняется.
     func testBenchmarkKeySignsPayments() throws {
         let key = try DeviceKeyManager.makeBenchmarkKey()
         XCTAssertEqual(key.kind, DeviceKeyManager.secureEnclaveAvailable ? .secureEnclave : .software)

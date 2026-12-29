@@ -1,6 +1,5 @@
-// Политика автосинхронизации (этап E7, docs/10 п. 3.2): по тесту на каждое правило
-// с поддельными часами и синхронизацией, плюс одновременная оплата и синхронизация
-// с настоящим Synchronizer против имитации узла (FakeNode из SyncTests).
+// Правила автоматической синхронизации с поддельными часами и синхронизацией.
+// В конце проверяется оплата во время синхронизации с имитацией узла.
 import Foundation
 import XCTest
 @testable import ClearingProtocol
@@ -8,8 +7,8 @@ import XCTest
 @testable import ClientJournal
 @testable import ClientNetwork
 
-/// Поддельная синхронизация: заранее заданные ответы и «ворота», на которых
-/// синхронизация ждет, пока тест ее не отпустит.
+/// Поддельная синхронизация с заранее заданными ответами. Умеет ждать, пока тест
+/// не разрешит ей продолжить.
 @MainActor
 private final class FakeSync {
     var results: [Result<SyncOutcome, Error>] = []
@@ -59,7 +58,7 @@ final class AutoSyncTests: XCTestCase {
     private let mismatch = NodeClientError.node(status: 409, code: "journal_mismatch",
                                                 message: "Журнал не совпадает с ранее принятым узлом")
 
-    /// Дождаться, пока поддельная синхронизация встанет на «ворота».
+    /// Ждет, пока поддельная синхронизация остановится.
     @MainActor
     private func waitUntilGated() async throws {
         for _ in 0..<1_000 where !fake.waiting {
@@ -78,7 +77,7 @@ final class AutoSyncTests: XCTestCase {
         try await waitUntilGated()
         XCTAssertTrue(auto.state.running)
 
-        // Три повода во время синхронизации — одна синхронизация после нее.
+        // Три повода во время синхронизации приводят к одной синхронизации после нее.
         unsynced = true
         let r1 = await auto.trigger(.newEntry)
         let r2 = await auto.trigger(.network)
@@ -95,7 +94,7 @@ final class AutoSyncTests: XCTestCase {
 
     @MainActor
     func testQueuedTriggerStillFollowsRules() async throws {
-        // Повод во время синхронизации, после которой новых записей нет: пропускается.
+        // Новых записей после синхронизации нет, поэтому запомненный повод пропускается.
         let auto = makeAuto()
         fake.gated = true
         let first = Task { await auto.trigger(.foreground) }
@@ -123,13 +122,13 @@ final class AutoSyncTests: XCTestCase {
         XCTAssertEqual(skippedBackground, .skipped(.recentlySynced))
         XCTAssertEqual(fake.calls, 1)
 
-        // Новая запись — синхронизация, хотя минута не прошла.
+        // Новая запись отправляется, хотя минута еще не прошла.
         unsynced = true
         let withEntry = await auto.trigger(.newEntry)
         XCTAssertEqual(withEntry, .synced(SyncOutcome()))
         XCTAssertEqual(fake.calls, 2)
 
-        // Через минуту без новых записей — тоже синхронизация.
+        // Через минуту синхронизация выполняется и без новых записей.
         unsynced = false
         clock += 61
         let later = await auto.trigger(.foreground)
@@ -150,7 +149,7 @@ final class AutoSyncTests: XCTestCase {
     @MainActor
     func testBackoffGrowsAndStopsAtThirtyMinutes() async {
         let auto = makeAuto()
-        randomValue = 0.5 // без разброса
+        randomValue = 0.5  // без случайного отклонения
         var delays: [TimeInterval] = []
         for attempt in 0..<7 {
             fake.results = [.failure(offline)]
@@ -166,7 +165,7 @@ final class AutoSyncTests: XCTestCase {
         XCTAssertEqual(retries, delays)
         XCTAssertEqual(auto.state.failures, 7)
         XCTAssertTrue(auto.state.offline)
-        // Сетевые ошибки пользователю не показываются.
+        // О сетевых ошибках пользователю не сообщается.
         XCTAssertNil(auto.state.attention)
         XCTAssertEqual(notified, [])
     }
@@ -218,7 +217,7 @@ final class AutoSyncTests: XCTestCase {
             _ = await auto.trigger(.retry)
             XCTAssertEqual(auto.state.failures, 2)
 
-            // Сразу, не дожидаясь назначенной попытки, и задержка снова с 30 с.
+            // Попытка идет сразу, а пауза снова начинается с 30 секунд.
             clock += 1
             let result = await auto.trigger(trigger)
             XCTAssertEqual(result, .networkError(message: "\(offline)", retryIn: 30), "\(trigger)")
@@ -257,13 +256,13 @@ final class AutoSyncTests: XCTestCase {
         }
         XCTAssertEqual(fake.calls, 1)
 
-        // Выход на передний план проверяет еще раз; та же ошибка повторно не уведомляет.
+        // При возврате в приложение попытка повторяется, но второго уведомления нет.
         fake.results = [.failure(mismatch)]
         _ = await auto.trigger(.foreground)
         XCTAssertEqual(fake.calls, 2)
         XCTAssertEqual(notified.count, 1)
 
-        // Оператор исправил, синхронизация прошла — баннер снят.
+        // Причина устранена, ошибка снимается.
         _ = await auto.trigger(.foreground)
         XCTAssertNil(auto.state.attention)
         XCTAssertEqual(fake.calls, 3)
@@ -284,7 +283,7 @@ final class AutoSyncTests: XCTestCase {
         _ = await auto.trigger(.foreground)
         XCTAssertEqual(notified.count, 1, "одно уведомление на одну и ту же ошибку")
 
-        // Участника восстановили — снова можно уведомить, если его приостановят опять.
+        // После восстановления участника о новой приостановке снова можно сообщить.
         _ = await auto.trigger(.manual)
         XCTAssertNil(auto.state.attention)
         fake.results = [.success(outcome)]
@@ -327,7 +326,7 @@ final class AutoSyncTests: XCTestCase {
         XCTAssertEqual(fake.calls, 6)
     }
 
-    // MARK: Состояние для строки на главном экране
+    // MARK: Состояние для главного экрана
 
     @MainActor
     func testStateChangesAreReported() async throws {
@@ -390,7 +389,7 @@ final class AutoSyncTests: XCTestCase {
 
 // MARK: - Одновременная оплата и синхронизация
 
-/// Транспорт, который задерживает первый запрос, пока тест не отпустит его.
+/// Задерживает первый запрос, пока тест не разрешит продолжить.
 private final class GatedTransport: SyncTransport {
     let inner: FakeNode
     private var gate: CheckedContinuation<Void, Never>?
@@ -470,7 +469,7 @@ final class AutoSyncPaymentTests: XCTestCase {
         }
         XCTAssertTrue(transport.isWaiting, "синхронизация не дошла до запроса")
 
-        // Пока первая синхронизация ждет ответа узла, пользователь платит еще раз.
+        // Пока первый запрос ждет ответа, пользователь платит еще раз.
         try pay(250, at: 2)
         clock += 1
         let queued = await auto.trigger(.newEntry)
@@ -479,12 +478,12 @@ final class AutoSyncPaymentTests: XCTestCase {
         transport.open()
         let result = await first.value
         guard case let .synced(outcome) = result else { return XCTFail("\(result)") }
-        // Первый пакет взял запись, которая была в журнале при чтении; новая ушла
-        // следующим пакетом той же синхронизации (docs/10, п. 3.2).
+        // Первый пакет содержит запись, которая была в журнале при чтении. Новая запись
+        // уходит следующим пакетом той же синхронизации.
         XCTAssertEqual(outcome.batches, 2)
         XCTAssertEqual(outcome.sentEntries, 2)
         XCTAssertEqual(node.entries.count, 2)
-        // Запомненный повод после нее пропущен: новых записей уже нет, лишнего запроса не было.
+        // Новых записей уже нет, поэтому запомненный повод не вызывает лишнего запроса.
         XCTAssertEqual(node.requests.map(\.fromIndex), [0, 1])
         XCTAssertEqual(try journal.unsyncedCount(), 0)
         XCTAssertEqual(node.keys, [.sync, .sync], "автосинхронизация без ключа платежей")

@@ -1,7 +1,8 @@
-// Синхронизация с настоящим узлом (этап C10). Запускается, если заданы адрес узла
-// и два свежих кода регистрации:
-//   OC_NODE_URL=http://127.0.0.1:8000 OC_SYNC_CODES=ABCD2345,EFGH6789 swift test
-// Ключ синхронизации (этап E5) — еще два свежих кода в OC_SYNC_KEY_CODES.
+// Синхронизация с работающим узлом. Тесты выполняются, если заданы адрес узла и свежие
+// коды регистрации, по два для каждой переменной:
+//
+//   OC_NODE_URL=http://127.0.0.1:8000 OC_SYNC_CODES=ABCD2345,EFGH6789 \
+//   OC_SYNC_KEY_CODES=... swift test
 import Foundation
 import XCTest
 @testable import ClearingProtocol
@@ -50,7 +51,7 @@ final class NodeSyncTests: XCTestCase {
         var b = try await register(client, name: "Получатель", code: codes[1])
         let now = Int64(Date().timeIntervalSince1970)
 
-        // A платит B три раза без сети, B принимает.
+        // A трижды платит B без сети, B принимает платежи.
         let payer = Payer(journal: a.journal, certificate: try a.profile.parsedCertificate(), state: a.payerState)
         let receiver = Receiver(journal: b.journal, ownId: b.profile.participantId,
                                 nodePublicKey: b.profile.nodePublicKey)
@@ -61,7 +62,7 @@ final class NodeSyncTests: XCTestCase {
             _ = try receiver.accept(qr: p.qr, now: now)
         }
 
-        // A: пакетами по 2, квитанция на 3 записи, новый сертификат.
+        // A отправляет записи пакетами по две.
         let serialBefore = try a.profile.parsedCertificate().serial
         let outA = try await sync(client, &a, batch: 2)
         XCTAssertEqual(outA.batches, 2)
@@ -72,7 +73,7 @@ final class NodeSyncTests: XCTestCase {
         XCTAssertGreaterThan(try a.profile.parsedCertificate().serial, serialBefore)
         XCTAssertTrue(try a.journal.records().allSatisfy { $0.status == .synced })
 
-        // B: ответ на первую синхронизацию «потерян» — копия журнала без статусов.
+        // Имитация потери ответа: у копии журнала B нет отметок о синхронизации.
         let lost = Journal(storage: InMemoryJournalStorage())
         for record in try b.journal.records() { try lost.storage.insert(JournalRecord(entry: record.entry)) }
         let outB = try await sync(client, &b)
@@ -85,12 +86,12 @@ final class NodeSyncTests: XCTestCase {
         XCTAssertEqual(outResumed.stored, 0)
         XCTAssertTrue(try lost.records().allSatisfy { $0.status == .synced })
 
-        // Повтор без новых записей: пустой пакет, та же квитанция.
+        // Без новых записей отправляется пустой пакет, квитанция та же.
         let again = try await sync(client, &a)
         XCTAssertEqual(again.sentEntries, 0)
         XCTAssertEqual(again.acceptedCount, 3)
 
-        // Новая запись после синхронизации уходит одна.
+        // Новая запись отправляется отдельно от прежних.
         let p4 = try payer.pay(signer: a.key, payee: PayeeCode(payeeId: b.profile.participantId, name: "B"),
                                amount: 500, now: now + 1)
         payer.confirm(p4)
@@ -99,7 +100,7 @@ final class NodeSyncTests: XCTestCase {
         XCTAssertEqual(fourth.stored, 1)
         XCTAssertEqual(fourth.acceptedCount, 4)
 
-        // Пополнение резерва (C11): предел растет на сумму, остаток лимита тоже.
+        // После пополнения резерва предел и остаток растут на его сумму.
         let capBefore = try a.profile.parsedCertificate().spendCap
         let availableBefore = try Payer(journal: a.journal, certificate: try a.profile.parsedCertificate(),
                                         state: a.payerState).available()
@@ -110,7 +111,7 @@ final class NodeSyncTests: XCTestCase {
         let availableAfter = try Payer(journal: a.journal, certificate: topUp.certificate, state: a.payerState)
             .available()
         XCTAssertEqual(availableAfter, availableBefore + 25_000)
-        // Больше свободного остатка: отказ узла, профиль не меняется.
+        // Сумма больше свободного остатка: узел отказывает, профиль не меняется.
         do {
             _ = try await topUpReserve(client: client, profiles: a.profiles, profile: topUp.profile, signer: a.key,
                                        amount: topUp.balance + 1)
@@ -128,9 +129,10 @@ final class NodeSyncTests: XCTestCase {
         }
     }
 
-    /// Ключ синхронизации против настоящего узла: A регистрируется сразу с двумя ключами,
-    /// B — как в MVP и включает ключ позже. /sync проходит ключом синхронизации, сертификат
-    /// остается на ключе платежей, пополнение резерва этим ключом узел отклоняет.
+    /// A регистрируется сразу с двумя ключами, B привязывает ключ синхронизации позже.
+    ///
+    /// Сертификат при этом остается на ключе платежей, а пополнить резерв ключом
+    /// синхронизации нельзя.
     func testSyncKeyAgainstNode() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let url = env["OC_NODE_URL"].flatMap(URL.init(string:)), !url.absoluteString.isEmpty else {
@@ -156,7 +158,7 @@ final class NodeSyncTests: XCTestCase {
         let aSync = try XCTUnwrap(try loadSyncKey(for: aProfile, syncKeys: aKeys.syncKeys()))
         XCTAssertNil(bProfile.syncPublicKey)
 
-        // A платит B без сети, B принимает.
+        // A платит B без сети, B принимает платеж.
         let now = Int64(Date().timeIntervalSince1970)
         let aJournal = Journal(storage: InMemoryJournalStorage()), bJournal = Journal(storage: InMemoryJournalStorage())
         let payer = Payer(journal: aJournal, certificate: try aProfile.parsedCertificate(),
@@ -167,7 +169,7 @@ final class NodeSyncTests: XCTestCase {
         _ = try Receiver(journal: bJournal, ownId: bProfile.participantId, nodePublicKey: bProfile.nodePublicKey)
             .accept(qr: payment.qr, now: now)
 
-        // A синхронизируется ключом синхронизации.
+        // A подписывает запрос ключом синхронизации.
         let aState = InMemorySyncStateStore()
         let outA = try await Synchronizer(transport: client, journal: aJournal, profiles: aProfiles, state: aState)
             .run(profile: aProfile, key: .sync(aSync))
@@ -175,7 +177,7 @@ final class NodeSyncTests: XCTestCase {
         XCTAssertEqual(outA.certificate?.publicKey, aPayment.publicKey)
         XCTAssertTrue(try aJournal.records().allSatisfy { $0.status == .synced })
 
-        // У B ключ на узле еще не привязан: sync_key_not_set.
+        // Ключ B еще не привязан на узле.
         let bSyncKeys = bKeys.syncKeys()
         let bStray = try bSyncKeys.create()
         let bSync = Synchronizer(transport: client, journal: bJournal, profiles: bProfiles,
@@ -187,7 +189,7 @@ final class NodeSyncTests: XCTestCase {
             XCTAssertEqual(error.code, "sync_key_not_set")
         }
 
-        // B включает автосинхронизацию: тот же ключ устройства привязывается на узле.
+        // B привязывает уже созданный ключ.
         let bEnabled = try await enableSyncKey(client: client, profiles: bProfiles, paymentKey: bPayment,
                                                syncKeys: bSyncKeys)
         XCTAssertEqual(bEnabled.syncPublicKey, bStray.publicKey)
@@ -196,7 +198,7 @@ final class NodeSyncTests: XCTestCase {
         XCTAssertEqual(outB.duplicates, 1, "транзакция уже пришла от A")
         XCTAssertEqual(outB.certificate?.publicKey, bPayment.publicKey)
 
-        // Деньги только ключом платежей.
+        // Операции с деньгами узел принимает только с ключом платежей.
         let encoder = JSONEncoder()
         encoder.keyEncodingStrategy = .convertToSnakeCase
         let body = try encoder.encode(TopUpRequest(participantId: aProfile.participantId, amount: 100))

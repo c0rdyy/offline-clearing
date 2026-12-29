@@ -3,7 +3,7 @@ import XCTest
 @testable import ClearingProtocol
 @testable import ClientJournal
 
-/// Подписант, который считает подписи: проверка «отказ до подписи».
+/// Считает подписи, чтобы проверить, что отказ происходит до подписания.
 private final class CountingSigner: TransactionSigner {
     let inner = SoftwareSigner()
     var count = 0
@@ -37,7 +37,7 @@ final class PayerTests: XCTestCase {
 
     func testPaymentIsJournaledAndAcceptedByPayee() throws {
         let payment = try payer().pay(signer: signer, payee: payee, amount: 15_000, now: now)
-        // Запись в журнале есть сразу после возврата, до показа кода.
+        // К моменту возврата платеж уже записан в журнал.
         let records = try journal.records()
         XCTAssertEqual(records.count, 1)
         XCTAssertEqual(records[0].direction, .outgoing)
@@ -45,7 +45,7 @@ final class PayerTests: XCTestCase {
         XCTAssertEqual(payment.payeeName, "Кофейня")
         XCTAssertEqual(payment.payeeShortCode, payee.shortCode)
         XCTAssertLessThanOrEqual(payment.qr.count, 1024 * 4 / 3 + 4)
-        // Получатель принимает код (проверки 1–9).
+        // Получатель принимает этот код.
         let accepted = try verifyIncoming(qr: payment.qr, nodePublicKey: node.publicKey, ownId: payee.payeeId,
                                           now: now + 5, journal: ReceiverJournal())
         XCTAssertEqual(accepted.transaction.amount, 15_000)
@@ -73,12 +73,12 @@ final class PayerTests: XCTestCase {
 
     func testInterruptedPaymentShowsSameCode() throws {
         let first = try payer().pay(signer: signer, payee: payee, amount: 10_000, now: now)
-        // «Перезапуск»: новый Payer над тем же журналом и состоянием.
+        // Имитация перезапуска: новый Payer с тем же журналом и состоянием.
         let restarted = payer()
         let pending = try XCTUnwrap(try restarted.pending())
         XCTAssertEqual(pending.qr, first.qr)
         XCTAssertEqual(pending.payeeName, "Кофейня")
-        // Новая оплата не создается, пока прежняя не закрыта.
+        // Пока оплата не завершена, новая не создается.
         XCTAssertThrowsError(try restarted.pay(signer: signer, payee: payee, amount: 500, now: now)) {
             XCTAssertEqual(($0 as? PaymentError)?.code, .pendingPayment)
         }
@@ -94,8 +94,8 @@ final class PayerTests: XCTestCase {
         XCTAssertNoThrow(try journal.verifyChain())
     }
 
-    /// Оплата прежней версии приложения, которая сертификат не запоминала: под
-    /// новым сертификатом ее код построить нельзя, она считается завершенной.
+    /// Незавершенная оплата без сохраненного сертификата считается завершенной: построить
+    /// ее код под новым сертификатом нельзя.
     func testLegacyPendingUnderOldCertificateIsDropped() throws {
         _ = try payer().pay(signer: signer, payee: payee, amount: 1_000, now: now)
         var legacy = state.load()
@@ -122,7 +122,7 @@ final class PayerTests: XCTestCase {
 extension PayerTests {
     func testPaymentsOfPreviousParticipantAreIgnored() throws {
         _ = try payer().pay(signer: signer, payee: payee, amount: 1_000, now: now)
-        // Новая регистрация на том же устройстве: другой участник, тот же журнал.
+        // На том же устройстве зарегистрировался другой участник, журнал остался прежним.
         var other = cert!
         other.participantId = UUID()
         other.signature = ProtocolCrypto.normalizeLowS(try node.sign(try other.body()))
@@ -134,8 +134,7 @@ extension PayerTests {
         XCTAssertEqual(tx.prevHash, zeroHash)
     }
 
-    /// После синхронизации действует новый сертификат, но незавершенная оплата
-    /// показывается с прежним, под которым подписана, и новая оплата не создается.
+    /// Незавершенная оплата переживает замену сертификата и показывается с прежним.
     func testPendingSurvivesCertificateRenewal() throws {
         let payment = try payer().pay(signer: signer, payee: payee, amount: 500, now: now)
         var renewedCert = Certificate(serial: cert.serial + 1, participantId: cert.participantId,
@@ -153,11 +152,11 @@ extension PayerTests {
         // Получатель принимает код с прежним сертификатом.
         XCTAssertNoThrow(try verifyIncoming(qr: pending.qr, nodePublicKey: node.publicKey, ownId: payee.payeeId,
                                             now: now + 5, journal: ReceiverJournal()))
-        // «Готово» закрывает оплату, следующая идет под новым сертификатом.
+        // После завершения оплаты следующая создается уже под новым сертификатом.
         renewed.confirm(pending)
         XCTAssertNil(try renewed.pending())
         XCTAssertEqual(Array(state.load().certificates.keys), [1])
-        // «Готово» нажато раньше времени: тот же код можно открыть снова.
+        // Код завершенной оплаты можно открыть повторно.
         XCTAssertTrue(renewed.canReopen(seq: 1))
         let reopened = try XCTUnwrap(try renewed.reopen(seq: 1))
         XCTAssertEqual(reopened.code, payment.code)
@@ -166,12 +165,12 @@ extension PayerTests {
         let next = try renewed.pay(signer: signer, payee: payee, amount: 100, now: now + 10)
         XCTAssertEqual(next.transaction.seq, 2)
         XCTAssertEqual(next.code.certificate.serial, renewedCert.serial)
-        // Открыть снова можно только последнюю оплату.
+        // Повторно открывается только последняя оплата.
         XCTAssertFalse(renewed.canReopen(seq: 1))
         XCTAssertNil(try renewed.reopen(seq: 1))
     }
 
-    /// Состояние прежней версии (без сертификатов) читается без потери подтвержденного номера.
+    /// Состояние без сертификатов, сохраненное старой версией, читается без потерь.
     func testLegacyPayerStateDecodes() throws {
         let json = #"{"confirmedSeq":3,"payeeNames":[4,"Кофейня"]}"#
         let decoded = try JSONDecoder().decode(PayerState.self, from: Data(json.utf8))
@@ -187,7 +186,7 @@ extension PayerTests {
         let a = try p.sign(signer: signer, payee: payee, amount: 1_000, now: now)
         let b = try p.sign(signer: signer, payee: payee, amount: 2_000, now: now)
         _ = try p.record(a, payeeName: payee.name, now: now)
-        // b подписана с тем же seq до записи a: в журнал не попадает.
+        // У b тот же номер, что у записанной a, поэтому в журнал она не попадает.
         XCTAssertThrowsError(try p.record(b, payeeName: payee.name, now: now)) {
             XCTAssertEqual(($0 as? PaymentError)?.code, .wrongHistory)
         }

@@ -5,7 +5,7 @@ import XCTest
 
 final class QRCodeTests: XCTestCase {
     func testPayeeContentMatchesReference() throws {
-        // test-vectors/formats.json, payee_codes[0].
+        // Значение из test-vectors/formats.json.
         let id = UUID(uuidString: "129dfefa-6a32-4e2b-9288-6ce81e2e4721")!
         let text = try QRContent.payee(id: id, name: "Кофейня «Утро»")
         XCTAssertEqual(text, "ARKd_vpqMk4rkohs6B4uRyHQmtC-0YTQtdC50L3RjyDCq9Cj0YLRgNC-wrs")
@@ -29,7 +29,7 @@ final class QRCodeTests: XCTestCase {
     }
 
     #if canImport(CoreImage)
-    /// Сгенерированный код читается обратно (на Mac).
+    /// Построенный QR-код читается обратно с картинки.
     func testImageRoundTrip() throws {
         let payee = try QRContent.payee(id: UUID(), name: "Иван")
         let tx = String(repeating: "A", count: 470)
@@ -61,7 +61,7 @@ final class QRScanFilterTests: XCTestCase {
         let payee = try QRContent.payee(id: payeeId, name: "Кофейня")
         var filter = QRScanFilter(expected: [.transaction])
         XCTAssertEqual(filter.check([payee]), .rejected("Это код получателя, а нужен код платежа"))
-        // Тот же код на следующих кадрах не дает новых подсказок.
+        // Тот же код на следующих кадрах не вызывает новой подсказки.
         XCTAssertEqual(filter.check([payee]), .ignored)
         XCTAssertEqual(filter.check([]), .ignored)
         filter.reset()

@@ -1,4 +1,4 @@
-// Проверки, которых нет в общих векторах: журнал клиента, квитанция, подпись запросов.
+// Проверки журнала, квитанций и подписи запросов, которых нет в общих тестовых векторах.
 import Foundation
 import XCTest
 @testable import ClearingProtocol
@@ -6,7 +6,7 @@ import XCTest
 final class ClientTests: XCTestCase {
     func keys() throws -> JSON { try Vectors.load("keys.json") }
 
-    /// Журнал, собранный через JournalEntry.append, совпадает с цепочкой эталона (node.json, «full»).
+    /// Журнал, собранный на Swift, совпадает с журналом из node.json.
     func testJournalAppendMatchesReference() throws {
         let chain = try Vectors.load("node.json").list("journal_chains").first { $0["name"] as? String == "full" }!
         var prev: JournalEntry?
@@ -19,7 +19,7 @@ final class ClientTests: XCTestCase {
         }
     }
 
-    /// Квитанция, подписанная эталоном на Python (sign_receipt, RFC 6979).
+    /// Квитанция, подписанная реализацией на Python, проходит проверку.
     func testReceiptFromReference() throws {
         let raw = hex("0152064f53531b2949048f979df2ddb4516e000000000000000380cd9067c1ace9c1a2592ce4602c134ec619b1001f92b7d5d1aa896fc58f59bc000000006933ea504c72d58a7347865eef435ab59d9a09411dad9276c37ac1d89dbf8f1285b5c008063e6defb478ee90d83bfc36a9f3615bb1ca3e28cb359b68ce54b07f007e0fe3")
         let keys = try keys()
@@ -56,7 +56,7 @@ final class ClientTests: XCTestCase {
                                              signature: signature))
     }
 
-    /// Платеж от Swift принимает получатель на Swift, повтор отклоняется (сценарий C7–C8 без UI).
+    /// Получатель принимает платеж, созданный на Swift, и отклоняет его повтор.
     func testPaymentRoundTrip() throws {
         let keys = try keys()
         let a = keys.dict("participants").dict("A"), b = keys.dict("participants").dict("B")
@@ -94,7 +94,7 @@ final class ClientTests: XCTestCase {
     func testLowSArithmetic() {
         let n = ProtocolCrypto.curveOrder
         let one = Data(repeating: 0, count: 31) + Data([1])
-        // n − 1 → 1
+        // n − 1 превращается в 1
         let sig = Data(repeating: 7, count: 32) + ProtocolCrypto.subtract(n, one)
         XCTAssertEqual(ProtocolCrypto.normalizeLowS(sig).suffix(32), one)
         XCTAssertEqual(ProtocolCrypto.normalizeLowS(Data(repeating: 7, count: 32) + one).suffix(32), one)
