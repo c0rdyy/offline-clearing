@@ -73,7 +73,10 @@ services:
     ports:
       - "443:443"
       - "80:80"
-    depends_on: [api]
+    # Адрес контейнера api nginx узнает только при запуске, а после пересборки адрес меняется.
+    # Поэтому nginx перезапускается вместе с api.
+    depends_on:
+      api: { condition: service_started, restart: true }
     restart: unless-stopped
 
 secrets:
