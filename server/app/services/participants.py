@@ -8,7 +8,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from .. import clock
@@ -40,6 +40,16 @@ def hash_code(code: str) -> bytes:
 def check_amount(amount: int, *, allow_zero: bool = False) -> None:
     if not isinstance(amount, int) or amount < 0 or (amount == 0 and not allow_zero) or amount > MAX_AMOUNT:
         raise ServiceError("invalid_amount", "Сумма должна быть положительной и не больше 10 трлн ₽")
+
+
+def lock_participants(query: Select) -> Select:
+    """Заблокировать строки участников от изменения другими операциями.
+
+    FOR NO KEY UPDATE, в отличие от FOR UPDATE, не задерживает вставку строк,
+    которые ссылаются на участника (транзакции, позиции клиринга). С FOR UPDATE
+    одновременные синхронизации плательщика и получателя блокируют друг друга.
+    """
+    return query.with_for_update(key_share=True)
 
 
 @dataclass
@@ -99,7 +109,7 @@ def deposit(db: Session, admin_id: uuid.UUID | None, participant_id: uuid.UUID, 
 
 
 def _get_for_update(db: Session, participant_id: uuid.UUID) -> Participant:
-    participant = db.scalar(select(Participant).where(Participant.id == participant_id).with_for_update())
+    participant = db.scalar(lock_participants(select(Participant).where(Participant.id == participant_id)))
     if participant is None:
         raise NotFound("participant_not_found", "Участник не найден")
     return participant

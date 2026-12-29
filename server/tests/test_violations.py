@@ -3,9 +3,12 @@
 import dataclasses
 import uuid
 
+import pytest
 from sqlalchemy import select
 
-from app.db.models import Participant, ParticipantStatus, Violation, ViolationKind, ViolationTransaction
+from app import clock as clock_module
+from app.db.models import Account, AccountKind, Participant, ParticipantStatus, Violation, ViolationKind, ViolationTransaction
+from app.services import clearing, queries
 from helpers import registered_device
 from protocol import crypto
 
@@ -112,6 +115,58 @@ def test_cap_exceeded_detected(app, client, clock, db):
     b.sync(client)
     [v] = violations(db)
     assert v.kind == ViolationKind.cap_exceeded
+
+
+def payment_over_cap(payer, payee, amount, now):
+    """Платеж измененного приложения: подпись верна, сумма больше предела сертификата."""
+    tx = payer.pay(payee, 1, now, record=False)
+    tx = dataclasses.replace(tx, amount=amount, cumulative=amount)
+    tx = tx.with_signature(crypto.sign(payer.key, tx.body()))
+    payee.receive(tx, payer, now)
+
+
+def account_of(db, device):
+    account = db.scalar(select(Account).where(Account.participant_id == device.participant_id))
+    db.refresh(account)
+    return account.balance, account.reserved, account.cleared_paid
+
+
+@pytest.mark.parametrize("amount", [50_001, 100_000_000, 2**63 - 1])
+def test_payment_over_cap_is_not_executed(app, client, clock, db, amount):
+    violator, accomplice = registered_device(app, client, "Н"), registered_device(app, client, "С")
+    payer, payee = registered_device(app, client, "А"), registered_device(app, client, "Б")
+    payment_over_cap(violator, accomplice, amount, clock.now)
+    assert accomplice.sync(client).status_code == 200
+    payer.pay(payee, 100, clock.now)
+    payer.sync(client)
+    db.rollback()
+
+    run = clearing.run_clearing(db, None)
+    assert (run.tx_count, run.total_amount) == (1, 100)
+    assert account_of(db, payee) == (50_100, 50_000, 0)
+    assert account_of(db, violator) == account_of(db, accomplice) == (50_000, 50_000, 0)
+    operator = db.scalar(select(Account.balance).where(Account.kind == AccountKind.operator_compensation))
+    assert operator == 0
+    assert [v.kind for v in violations(db)] == [ViolationKind.cap_exceeded]
+    assert queries.pending_clearing(db).tx_count == 0
+
+
+def test_payment_over_cap_does_not_start_scheduled_run(app, client, clock, db):
+    violator, accomplice = registered_device(app, client, "Н"), registered_device(app, client, "С")
+    payment_over_cap(violator, accomplice, 50_001, clock.now)
+    accomplice.sync(client)
+    db.rollback()
+    assert clearing.run_scheduled(db, clock_module.now_dt()) == ("empty", None)
+
+
+def test_payment_equal_to_cap_is_executed(app, client, clock, db):
+    payer, payee = registered_device(app, client, "А"), registered_device(app, client, "Б")
+    payer.pay(payee, 50_000, clock.now)
+    payer.sync(client)
+    db.rollback()
+    clearing.run_clearing(db, None)
+    assert account_of(db, payer) == (50_000, 0, 50_000)
+    assert account_of(db, payee) == (100_000, 50_000, 0)
 
 
 def test_tx_id_reuse_detected_and_both_kept(app, client, clock, db):

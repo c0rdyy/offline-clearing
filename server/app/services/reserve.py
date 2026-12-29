@@ -13,7 +13,7 @@ from ..db import models as m
 from ..formatting import money
 from . import certificates, ledger
 from .errors import Conflict, Forbidden, NotFound
-from .participants import check_amount
+from .participants import check_amount, lock_participants
 
 
 @dataclass
@@ -26,7 +26,7 @@ def top_up(db: Session, node_key: ec.EllipticCurvePrivateKey, participant_id: uu
     """Перевести сумму со свободного счета в резерв и выдать сертификат с увеличенным пределом."""
     check_amount(amount)
     with db.begin():
-        participant = db.scalar(select(m.Participant).where(m.Participant.id == participant_id).with_for_update())
+        participant = db.scalar(lock_participants(select(m.Participant).where(m.Participant.id == participant_id)))
         if participant is None:
             raise NotFound("participant_not_found", "Участник не найден")
         if participant.status == m.ParticipantStatus.suspended:

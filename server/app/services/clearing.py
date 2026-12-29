@@ -11,7 +11,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import and_, exists, func, select, text, update
 from sqlalchemy.orm import Session
 
 from .. import clock
@@ -31,6 +31,18 @@ class Position:
     @property
     def net(self) -> int:
         return self.received - self.paid
+
+
+def awaiting_clearing():
+    """Условие отбора транзакций для сеанса: еще не исполнена и не превышает предел сертификата.
+
+    Превышение предела честный получатель отклоняет (проверка 7), поэтому такая
+    транзакция означает сговор. Она хранится как доказательство нарушения, но не
+    оплачивается, иначе недостающую сумму выплатил бы оператор.
+    """
+    within_cap = exists().where(m.Certificate.serial == m.Transaction.cert_serial,
+                                m.Transaction.cumulative <= m.Certificate.spend_cap)
+    return and_(m.Transaction.cleared_run_id.is_(None), within_cap)
 
 
 def run_clearing(db: Session, admin_id: uuid.UUID | None) -> m.ClearingRun:
@@ -53,7 +65,7 @@ def run_scheduled(db: Session, slot: datetime) -> tuple[str, m.ClearingRun | Non
         existing = db.scalar(select(m.ClearingRun).where(m.ClearingRun.scheduled_for == slot))
         if existing is not None:
             return "done", existing
-        pending = db.scalar(select(m.Transaction.tx_hash).where(m.Transaction.cleared_run_id.is_(None)).limit(1))
+        pending = db.scalar(select(m.Transaction.tx_hash).where(awaiting_clearing()).limit(1))
         if pending is None:
             return "empty", None
         return "ran", _run(db, None, m.ClearingTrigger.scheduled, slot)
@@ -74,7 +86,8 @@ def _run(db: Session, admin_id: uuid.UUID | None, trigger: m.ClearingTrigger, sl
     # Одной командой отмечаем транзакции сеанса. Транзакции, сохраненные
     # параллельной синхронизацией после этого момента, войдут в следующий сеанс.
     tx_count = db.execute(
-        update(m.Transaction).where(m.Transaction.cleared_run_id.is_(None)).values(cleared_run_id=run.id)
+        update(m.Transaction).where(awaiting_clearing()).values(cleared_run_id=run.id)
+        .execution_options(synchronize_session=False)
     ).rowcount
 
     positions = _positions(db, run.id)

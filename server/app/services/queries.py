@@ -24,6 +24,7 @@ from ..db.models import (
     Violation,
     ViolationTransaction,
 )
+from .clearing import awaiting_clearing
 from .errors import NotFound
 
 
@@ -137,7 +138,7 @@ class PendingSummary:
 
 def pending_clearing(db: Session) -> PendingSummary:
     count, amount = db.execute(
-        select(func.count(), func.coalesce(func.sum(Transaction.amount), 0)).where(Transaction.cleared_run_id.is_(None))
+        select(func.count(), func.coalesce(func.sum(Transaction.amount), 0)).where(awaiting_clearing())
     ).one()
     return PendingSummary(int(count), int(amount))
 

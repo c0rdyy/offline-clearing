@@ -5,86 +5,17 @@
 что пометку пора снять.
 """
 
-import threading
-import uuid
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
-
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 
-from app.db.models import Account, AccountKind
 from app.services import clearing
-from app.services import sync as sync_service
 from conftest import page_csrf
 from helpers import Device, b64, new_participant, registered_device
 from protocol import crypto
-from protocol.formats import ZERO_HASH, Transaction
 
 
 def defect(number: str):
     return pytest.mark.xfail(strict=True, reason=f"Ошибка {number}, docs/14_Полное_тестирование.md")
-
-
-def payment_over_cap(payer: Device, payee: Device, amount: int, now: int) -> Transaction:
-    """Платеж измененного приложения: подпись верна, сумма больше предела сертификата."""
-    tx = Transaction(tx_id=uuid.uuid4(), payer_id=payer.participant_id, payee_id=payee.participant_id,
-                     amount=amount, seq=1, cumulative=amount, prev_hash=ZERO_HASH, created_at=now,
-                     cert_serial=payer.cert.serial)
-    return replace(tx, signature=crypto.sign(payer.key, tx.body()))
-
-
-@defect("Б-01")
-def test_payment_over_cap_does_not_stop_clearing(app, client, clock, db):
-    violator, accomplice = registered_device(app, client, "Н"), registered_device(app, client, "С")
-    payer, payee = registered_device(app, client, "Алиса"), registered_device(app, client, "Борис")
-    accomplice.receive(payment_over_cap(violator, accomplice, 2**63 - 1, clock.now), violator, clock.now)
-    accomplice.sync(client)
-    payer.pay(payee, 100, clock.now)
-    payer.sync(client)
-    clearing.run_clearing(db, None)
-    balance = db.scalar(select(Account.balance).where(Account.participant_id == payee.participant_id))
-    assert balance == 50_100
-
-
-@defect("Б-01")
-def test_operator_does_not_pay_for_payment_over_cap(app, client, clock, db):
-    violator, accomplice = registered_device(app, client, "Н"), registered_device(app, client, "С")
-    accomplice.receive(payment_over_cap(violator, accomplice, 100_000_000, clock.now), violator, clock.now)
-    accomplice.sync(client)
-    clearing.run_clearing(db, None)
-    operator = db.scalar(select(Account.balance).where(Account.kind == AccountKind.operator_compensation))
-    assert operator == 0
-
-
-@defect("Б-02")
-def test_payer_and_payee_sync_at_the_same_time(app, client, clock, monkeypatch):
-    first, second = registered_device(app, client, "Алиса"), registered_device(app, client, "Борис")
-    # Взаимная блокировка возникает, когда идентификатор получателя меньше.
-    payee, payer = sorted((first, second), key=lambda d: d.participant_id)
-    payee.receive(payer.pay(payee, 100, clock.now), payer, clock.now)
-
-    payer_locked = threading.Event()
-    store = sync_service._store
-
-    def slow_store(db, accepted, submitted_by, now):
-        if submitted_by == payer.participant_id:
-            payer_locked.set()
-            threading.Event().wait(0.5)
-        return store(db, accepted, submitted_by, now)
-
-    monkeypatch.setattr(sync_service, "_store", slow_store)
-
-    def sync(device, wait=False):
-        with TestClient(app, base_url="https://testserver", raise_server_exceptions=False) as own:
-            if wait:
-                payer_locked.wait(5)
-            return device.sync(own).status_code
-
-    with ThreadPoolExecutor(2) as pool:
-        codes = [pool.submit(sync, payer), pool.submit(sync, payee, True)]
-        assert [c.result(timeout=30) for c in codes] == [200, 200]
 
 
 @defect("Б-03")

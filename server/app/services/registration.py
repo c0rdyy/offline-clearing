@@ -15,7 +15,7 @@ from ..formatting import money
 from ..db.models import Account, Certificate, LedgerKind, Participant, ParticipantStatus
 from . import certificates, ledger
 from .errors import Conflict, Forbidden, NotFound, ServiceError
-from .participants import check_amount, hash_code
+from .participants import check_amount, hash_code, lock_participants
 
 
 @dataclass
@@ -100,7 +100,7 @@ def bind_sync_key(db: Session, participant_id, sync_public_key: bytes) -> Partic
     не дает тратить деньги, а синхронизация нужна, чтобы сдать журнал.
     """
     with db.begin():
-        participant = db.scalar(select(Participant).where(Participant.id == participant_id).with_for_update())
+        participant = db.scalar(lock_participants(select(Participant).where(Participant.id == participant_id)))
         if participant is None:
             raise NotFound("participant_not_found", "Участник не найден")
         if participant.public_key is None:

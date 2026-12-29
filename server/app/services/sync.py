@@ -35,6 +35,7 @@ from ..db import models as m
 from . import certificates, ledger, reports, violations
 from .challenges import AuthError
 from .errors import Conflict, Forbidden, NotFound, ServiceError
+from .participants import lock_participants
 
 
 @dataclass
@@ -112,8 +113,10 @@ def sync(
         locked = {
             p.id: p
             for p in db.scalars(
-                select(m.Participant).where(m.Participant.id.in_(payer_ids | {participant_id}))
-                .order_by(m.Participant.id).with_for_update()
+                lock_participants(
+                    select(m.Participant).where(m.Participant.id.in_(payer_ids | {participant_id}))
+                    .order_by(m.Participant.id)
+                )
             )
         }
         participant = locked.get(participant_id)
