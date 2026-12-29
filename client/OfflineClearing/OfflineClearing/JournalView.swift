@@ -1,14 +1,12 @@
-// Экран «Журнал» (US-5, этап C9; новый дизайн — docs/12, шаг 7, кадры «Журнал · journal,
-// jdone», «Кошелёк · empty», «macOS · maclog»). Входящие и исходящие платежи по дням,
-// новые сверху, со статусом «На устройстве / На сервере / Исполнена». Внизу —
-// проверка цепочки entry_hash всего журнала. Круглая кнопка справа (на Mac — кнопка
-// «Синхронизировать») открывает синхронизацию; потянуть список вниз — ручная
-// синхронизация (В7, этап E8). Нажатие на строку — подробности платежа.
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
+/// Журнал: все платежи по дням, новые сверху.
+///
+/// Внизу показан результат проверки целостности журнала. Если потянуть список вниз,
+/// запускается синхронизация с узлом. Нажатие на строку открывает подробности платежа.
 struct JournalView: View {
     let profile: ParticipantProfile
     var onProfileUpdated: (ParticipantProfile) -> Void = { _ in }
@@ -22,7 +20,7 @@ struct JournalView: View {
     @State private var chainOK = true
     @State private var chainError = ""
     @State private var loaded = false
-    /// Ошибка ручной синхронизации (автоматическая сетевые ошибки не показывает).
+    /// Ошибка синхронизации, которую запустил пользователь. Об автоматической здесь не сообщается.
     @State private var syncError = ""
     @State private var route: Route?
 
@@ -113,7 +111,7 @@ struct JournalView: View {
     }
     #endif
 
-    /// «Записей пока нет» (кадр «Кошелёк · empty»).
+    /// Сообщение для пустого журнала.
     private var emptyState: some View {
         VStack(spacing: 0) {
             ResultStamp(icon: .clock, tone: .success)
@@ -128,7 +126,7 @@ struct JournalView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// Зеленая плашка «Целостность журнала проверена» или красная с причиной.
+    /// Результат проверки целостности журнала.
     private var chainNotice: some View {
         NoticeCard(icon: .shield, text: chainText, tone: chainOK ? .success : .error)
     }
@@ -157,7 +155,7 @@ struct JournalView: View {
         }
     }
 
-    /// Записи по дням: «Сегодня, 16 декабря», «Вчера, 15 декабря», «12 декабря».
+    /// Записи, сгруппированные по дням.
     private var days: [(title: String, items: [JournalItem])] {
         var result: [(title: String, items: [JournalItem])] = []
         for item in items {
@@ -173,7 +171,7 @@ struct JournalView: View {
 
     // MARK: Данные
 
-    /// Потянуть вниз: синхронизироваться вручную и показать новые статусы.
+    /// Синхронизируется с узлом и перечитывает журнал.
     private func syncNow() async {
         switch await AppSyncController.shared.manual() {
         case let .networkError(message, _)?, let .attention(message)?:
@@ -201,8 +199,7 @@ struct JournalView: View {
 
 // MARK: - Таблица Mac
 
-/// Таблица журнала на Mac (кадры «macOS · mac, maclog»): шапка на #F4F5F9 высотой 48,
-/// строки по 72 pt — контрагент, время, сумма, статус и стрелка.
+/// Таблица журнала на Mac: контрагент, время, сумма и статус.
 struct MacJournalTable: View {
     let items: [JournalItem]
     var onSelect: (JournalItem) -> Void = { _ in }
@@ -258,19 +255,20 @@ struct MacJournalTable: View {
 
 // MARK: - Подробности платежа
 
-/// Подробности платежа (кадры «Журнал · detail*»): сумма, контрагент, время, номер
-/// записи и путь записи — на устройстве, на сервере, исполнена.
+/// Подробности платежа и этапы его обработки: на устройстве, на сервере, исполнен.
 struct OperationDetailView: View {
     let profile: ParticipantProfile
     let index: Int64
-    /// «К журналу»: по умолчанию просто назад.
+    /// Действие кнопки «К журналу». Если не задано, экран просто закрывается.
     var onJournal: (() -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var item: JournalItem?
     @State private var error = ""
-    /// Последнюю свою оплату можно показать снова, если «Получатель принял»
-    /// нажали раньше, чем получатель отсканировал код.
+    /// Можно ли снова показать код этой оплаты.
+    ///
+    /// Это нужно, если оплату завершили раньше, чем получатель отсканировал код. Доступно
+    /// только для последней своей оплаты.
     @State private var canReopen = false
     @State private var reopened: OutgoingPayment?
 
@@ -318,7 +316,7 @@ struct OperationDetailView: View {
         }
     }
 
-    /// Снова открыть код: та же подписанная транзакция, лимит не уменьшается.
+    /// Снова показывает код той же подписанной транзакции. Остаток при этом не уменьшается.
     private func reopen() {
         guard let item, let payer = try? AppJournal.payer(for: profile) else { return }
         do {
@@ -357,7 +355,7 @@ struct OperationDetailView: View {
         .padding(.horizontal, Theme.pagePadding)
     }
 
-    /// Этап пути: зеленая галочка и черный заголовок или серые часы.
+    /// Строка этапа обработки: выполнен или ожидается.
     private func stage(_ title: String, done: Bool, doneText: String, waitText: String) -> some View {
         HStack(alignment: .top, spacing: 22) {
             AppIcon(icon: done ? .check : .clock, size: 16)

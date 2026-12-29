@@ -1,20 +1,19 @@
-// Общие экраны нового дизайна (docs/12, шаги 5–6): сканер QR-кодов на темном фоне
-// (кадры «Оплата · scan», «Получение · read») и синий экран с QR-кодом
-// («Оплата · code», «Получение · receive»).
+// Общие экраны: сканер QR-кодов, синий экран с QR-кодом, раскладка в две колонки для Mac.
 import SwiftUI
 import AVFoundation
 import ClientQR
 
 // MARK: - Сканер
 
-/// Экран сканера: фон #181B27, сверху крестик и «Сканер», заголовок и подсказка,
-/// камера в рамке 313 pt со скруглением 31, уголки видоискателя и бегущая линия,
-/// внизу «Отмена». Нет доступа к камере, нет камеры, чужой QR-код — экраны результата.
+/// Экран сканера QR-кодов.
+///
+/// Если нет доступа к камере, нет самой камеры или прочитан чужой QR-код, вместо камеры
+/// показывается экран с объяснением.
 struct ScannerScreen: View {
     @ObservedObject var scanner: QRScanner
     let title: String
     let subtitle: String
-    /// Пояснение на экране «Другой QR-код».
+    /// Пояснение для случая, когда прочитан QR-код другого вида.
     let wrongCodeMessage: String
     let onClose: () -> Void
 
@@ -60,8 +59,7 @@ struct ScannerScreen: View {
         #endif
     }
 
-    /// Сканер на Mac (кадры «macOS · macscan, macread»): заголовок 32 в шапке, темная
-    /// панель 441 с камерой 279 pt, справа подсказка. Код читается сам, без кнопки.
+    /// Сканер на Mac: слева панель с камерой, справа подсказка.
     private var macCamera: some View {
         MacPanelLayout(title: title, details: .hint("Как сканировать", subtitle), onClose: onClose) {
             VStack(spacing: 0) {
@@ -162,7 +160,7 @@ struct ScannerScreen: View {
     }
 }
 
-/// Уголки видоискателя 291 pt: длина 39, скругление 20.
+/// Уголки рамки видоискателя.
 private struct ScanCorners: Shape {
     func path(in rect: CGRect) -> Path {
         let l: CGFloat = 39, r: CGFloat = 20
@@ -188,8 +186,9 @@ private struct ScanCorners: Shape {
     }
 }
 
-/// Линия сканирования #A7B8FF толщиной 2 pt ходит вверх-вниз за 1,6 с. При
-/// «Уменьшении движения» стоит посередине.
+/// Линия, которая движется по рамке во время сканирования.
+///
+/// Если в системе включено «Уменьшение движения», линия стоит на месте.
 private struct ScanBeam: View {
     let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -212,10 +211,10 @@ private struct ScanBeam: View {
 
 // MARK: - Синий экран с QR-кодом
 
-/// Синий фон #3040DF с волнами сверху и снизу.
+/// Синий фон с волнами сверху и снизу.
 struct BlueWaves: View {
     var body: some View {
-        // Волны лежат поверх цвета и не меняют размер фона; ширина волны — по ширине экрана.
+        // Волны лежат поверх цвета, поэтому не влияют на размер фона.
         Theme.primary
             .overlay {
                 GeometryReader { geo in
@@ -233,11 +232,10 @@ struct BlueWaves: View {
     }
 }
 
-/// Синий экран (#3040DF) с волнами сверху и снизу: крестик и заголовок белым,
-/// содержимое по центру и белая кнопка внизу.
+/// Синий экран для показа QR-кода: заголовок, содержимое и кнопки внизу.
 struct BlueCodeScreen<Content: View, Actions: View>: View {
     let title: String
-    /// Правая колонка «Сведения об операции» на Mac (кадры «macOS · maccode, macreceive»).
+    /// Сведения для правой колонки на Mac.
     var details: MacDetails? = nil
     let onClose: () -> Void
     @ViewBuilder var content: () -> Content
@@ -296,10 +294,10 @@ struct BlueCodeScreen<Content: View, Actions: View>: View {
     }
 }
 
-/// QR-код на белой подложке 287 pt со скруглением 25.
+/// QR-код на белой подложке.
 struct QRPlate: View {
     let image: CGImage?
-    /// Код не построился. Пока картинки нет и ошибки нет, показывается индикатор.
+    /// Код построить не удалось. Пока картинки нет и ошибки нет, виден индикатор загрузки.
     var failed = false
     let label: String
 
@@ -325,28 +323,26 @@ struct QRPlate: View {
     }
 }
 
-/// Короткий код с пробелами между символами: «B 7 D 2».
+/// Короткий код с пробелами между символами, чтобы его было удобно сверять вслух.
 func spacedCode(_ code: String) -> String {
     code.map(String.init).joined(separator: " ")
 }
 
 // MARK: - Две колонки на Mac
 
-/// Правая колонка экранов Mac: заголовок 22, таблица, пояснение (кадры «macOS · macpay,
-/// maccode, macreceive, macprofile»).
+/// Содержимое правой колонки на Mac: заголовок, таблица и пояснение.
 struct MacDetails {
     var title = "Сведения об операции"
     var rows: [InfoRow]
     var hint = ""
 
-    /// Колонка только с подсказкой, без таблицы. Строки «Платформа» и «Подтверждение»
-    /// из макета убраны: пользователю они ничего не сообщают.
+    /// Колонка только с пояснением, без таблицы.
     static func hint(_ title: String, _ text: String) -> MacDetails {
         MacDetails(title: title, rows: [], hint: text)
     }
 }
 
-/// Заголовок 22, таблица и пояснение правой колонки на Mac.
+/// Правая колонка экрана на Mac.
 struct MacDetailsColumn: View {
     let details: MacDetails
 
@@ -368,9 +364,7 @@ struct MacDetailsColumn: View {
     }
 }
 
-/// Экран раздела на Mac: кнопка «назад» и заголовок 32, слева панель 441 × 632
-/// со скруглением 26, справа колонка 396 со сведениями. Большая кнопка «К кошельку»
-/// из макета заменена кнопкой «назад» в шапке, как на остальных экранах.
+/// Экран на Mac: слева панель с основным содержимым, справа колонка со сведениями.
 struct MacPanelLayout<Panel: View>: View {
     let title: String
     var details: MacDetails?

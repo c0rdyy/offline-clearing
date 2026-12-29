@@ -1,14 +1,9 @@
-// Замеры этапа D2 (06_Требования_MVP.md, п. 3.4; ТЗ п. 2.4.1) в «Служебном».
-// 1. Операции протокола: 20 платежей временным ключом Secure Enclave без Face ID
-//    (ProtocolBenchmark), с построением изображения QR-кода через CoreImage.
-// 2. Последние реальные платежи: от нажатия «Подписать» до показа QR-кода
-//    (с Face ID / Touch ID) и от распознавания кода до «Платеж принят».
 import SwiftUI
 import ClearingProtocol
 import ClientCrypto
 import ClientQR
 
-/// Длительности последних реальных операций, секунды (UserDefaults).
+/// Длительности последнего подписания и приема платежа, в секундах.
 enum AppTimings {
     static let signKey = "timing.lastPaymentSign"
     static let acceptKey = "timing.lastPaymentAccept"
@@ -27,6 +22,11 @@ enum AppTimings {
     }
 }
 
+/// Раздел «Служебного» с замерами скорости.
+///
+/// Операции протокола измеряются на серии пробных платежей с временным ключом без Face ID.
+/// Отдельно показано время последних настоящих платежей: от кнопки «Подписать» до QR-кода
+/// и от распознавания кода до сообщения о приеме.
 struct MeasureSection: View {
     @State private var timings: [OperationTiming] = []
     @State private var keyKind = ""

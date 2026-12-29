@@ -1,20 +1,18 @@
-// «Служебное» (новый дизайн — docs/12, шаг 10, кадры «Служебное · service, testLog,
-// reset»): размеры записей протокола, проверки этапов C1–C6 (сканер, ключ устройства,
-// журнал, самопроверка модуля протокола), замеры этапа D2 и сброс регистрации.
-// На iPhone открывается из профиля и до регистрации — с экрана регистрации,
-// на Mac — пункт боковой панели.
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
+/// «Служебное»: проверки сканера, ключа и журнала, замеры и сброс регистрации.
+///
+/// На iPhone открывается из профиля или с экрана регистрации, на Mac из боковой панели.
 struct ServiceView: View {
     @Binding var profile: ParticipantProfile?
     var showsBack = true
 
     private enum Route: Hashable { case scan, key, journal, measure, sync }
 
-    /// Почему сброс не выполнен: незавершенная оплата или записи не на сервере.
+    /// Причина, по которой регистрацию нельзя сбросить.
     private struct ResetBlock: Equatable {
         let message: String
         let unsynced: Int
@@ -76,8 +74,7 @@ struct ServiceView: View {
         }
     }
 
-    /// Кнопка «назад»: на Mac «Служебное» — раздел боковой панели, и возвращаться некуда.
-    /// Со входа (регистрация) и из профиля на iPhone экран открывается поверх, там она нужна.
+    /// Действие кнопки «Назад». Для раздела боковой панели на Mac кнопка не нужна.
     private var backAction: (() -> Void)? {
         guard showsBack else { return nil }
         return { dismiss() }
@@ -130,7 +127,7 @@ struct ServiceView: View {
             .buttonStyle(.action(.outline))
     }
 
-    /// Адрес узла нужен только для проверки подключения, поэтому он здесь, а не на экране синхронизации.
+    /// Сведения об узле, версии и размерах записей протокола.
     private var infoRows: [InfoRow] {
         var rows = [
             InfoRow(label: "Версия протокола", value: "\(protocolVersion)"),
@@ -149,8 +146,9 @@ struct ServiceView: View {
         "\(count) " + RuFormat.plural(count, "байт", "байта", "байт")
     }
 
-    /// Записи прежнего участника после сброса уйдут от имени нового, и узел их
-    /// отклонит: входящие платежи и незавершенная оплата пропали бы.
+    /// Сбрасывает регистрацию, если в журнале нет незавершенной оплаты и неотправленных записей.
+    ///
+    /// Иначе они ушли бы от имени нового участника, и узел отклонил бы их.
     private func reset() {
         resetError = ""
         do {
@@ -176,7 +174,7 @@ struct ServiceView: View {
 
 // MARK: - Проверки
 
-/// Прежние разделы проверок (List) на экране со своим заголовком.
+/// Экран со списком проверок и своим заголовком.
 struct DiagnosticList<Content: View>: View {
     let title: String
     @ViewBuilder var content: () -> Content
@@ -195,7 +193,7 @@ struct DiagnosticList<Content: View>: View {
     }
 }
 
-/// «Проверка журнала» (кадр «testLog»): число записей и проверка цепочки entry_hash.
+/// Проверка журнала: число записей и целостность цепочки хешей.
 private struct JournalCheckView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var count = 0
@@ -235,7 +233,7 @@ private struct JournalCheckView: View {
     }
 }
 
-/// «Замеры и самопроверка» (кадр «test»): замеры этапа D2 и самопроверка модуля протокола.
+/// Замеры скорости и самопроверка модуля протокола.
 private struct MeasureScreen: View {
     @State private var results: [SelfCheck.Result] = []
 

@@ -1,8 +1,7 @@
-// Временный раздел этапа C3: журнал в SwiftData открывается на устройстве,
-// цепочка entry_hash проверяется. Экран журнала (US-5) появится на этапе C9.
 import SwiftUI
 import ClientJournal
 
+/// Раздел «Служебного»: открывает журнал и проверяет цепочку хешей его записей.
 struct JournalSection: View {
     @State private var summary = "…"
     @State private var ok = true

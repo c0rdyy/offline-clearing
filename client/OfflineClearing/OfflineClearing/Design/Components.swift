@@ -1,28 +1,27 @@
-// Общие компоненты нового дизайна (docs/12_Новый_дизайн.md, шаг 1). Размеры,
-// цвета, значки (Assets/Icons) и узор карточки взяты из экспорта макета Figma.
+// Общие компоненты интерфейса: кнопки, шапки экранов, карточки, поля ввода, экран результата.
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
 
 // MARK: - Кнопки действий
 
-/// Вид кнопки действия из кадра палитры «Действия».
+/// Вид кнопки действия.
 enum ActionKind {
-    /// Синяя (#3040DF), белый текст: «Подписать», «Показать код», «Готово».
+    /// Главное действие экрана.
     case primary
-    /// Темная (#13151F), белый текст: «Оплатить».
+    /// Кнопка «Оплатить» на главном экране.
     case dark
-    /// Светло-синяя (#E9EBFF), текст #26276D: «Получить».
+    /// Кнопка «Получить» рядом с «Оплатить».
     case soft
-    /// Светло-синяя, синий текст: вторая кнопка на экранах результата («Сканировать еще»).
+    /// Дополнительное действие на экране результата.
     case softAccent
-    /// Белая с рамкой #E6E9F1: «Сканировать оплату», «Отмена».
+    /// Второстепенное действие или отмена.
     case outline
-    /// Светло-красная (#FEEFEA), красный текст: «Сбросить регистрацию».
+    /// Опасное действие, например сброс регистрации.
     case danger
-    /// Белая без рамки, темный текст: кнопка на синем экране («Получатель принял»).
+    /// Кнопка на синем фоне экрана с QR-кодом.
     case light
-    /// Серая (#F4F5F9), темный текст: «К кошельку» в правой колонке на Mac.
+    /// Нейтральная кнопка на белом фоне.
     case surface
 
     var background: Color {
@@ -47,7 +46,7 @@ enum ActionKind {
     }
 }
 
-/// Кнопка действия 56 pt со скруглением 16 и необязательным значком слева.
+/// Крупная кнопка действия на всю ширину. Недоступная кнопка становится серой.
 struct ActionButtonStyle: ButtonStyle {
     var kind: ActionKind = .primary
 
@@ -61,8 +60,6 @@ struct ActionButtonStyle: ButtonStyle {
         @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
-            // Недоступная кнопка в макете серая: фон #E6E9F1, текст #63697C («Оплатить»
-            // при истекшем сертификате).
             configuration.label
                 .labelStyle(ActionLabelStyle())
                 .font(Theme.bodyBold)
@@ -83,7 +80,7 @@ struct ActionButtonStyle: ButtonStyle {
     }
 }
 
-/// Значок 21 pt и подпись через 11 pt, как в кнопках макета.
+/// Располагает значок слева от подписи кнопки.
 private struct ActionLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 11) {
@@ -97,8 +94,7 @@ extension ButtonStyle where Self == ActionButtonStyle {
     static func action(_ kind: ActionKind = .primary) -> ActionButtonStyle { ActionButtonStyle(kind: kind) }
 }
 
-/// Значки макета: 20 линейных значков 24×24 с толщиной линии 1,85
-/// (Assets.xcassets/Icons, режим template, цвет задается foregroundStyle).
+/// Значки приложения из каталога `Assets.xcassets/Icons`. Цвет задает `foregroundStyle`.
 enum Icon: String, CaseIterable {
     case pay, receive, faceid, scan, qr, sync, chevron, back, close, shield, offline
     case wallet, clock, profile, service, check, alert, plus, lock, backspace
@@ -106,7 +102,7 @@ enum Icon: String, CaseIterable {
     var image: Image { Image("icon-" + rawValue) }
 }
 
-/// Значок нужного размера: в макете 16–23 pt в строках и кнопках, 45 pt на штампе.
+/// Значок заданного размера.
 struct AppIcon: View {
     let icon: Icon
     var size: CGFloat = 21
@@ -121,7 +117,7 @@ struct AppIcon: View {
     }
 }
 
-/// Подпись кнопки действия со значком 21 pt.
+/// Подпись кнопки действия со значком.
 struct ActionLabel: View {
     let title: String
     let icon: Icon
@@ -138,7 +134,7 @@ struct ActionLabel: View {
 
 // MARK: - Круглые кнопки и шапка вложенного экрана
 
-/// Круглая кнопка 40 pt на поверхности (#F4F5F9): «Назад», «Закрыть», «Служебное».
+/// Круглая кнопка со значком: «Назад», «Закрыть», «Служебное».
 struct CircleIconButton: View {
     let icon: Icon
     var tint: Color = Theme.text
@@ -157,9 +153,10 @@ struct CircleIconButton: View {
     }
 }
 
-/// Шапка вложенного экрана. На iPhone круглая кнопка слева и заголовок по центру (18, Bold).
-/// На Mac та же шапка, что у разделов: кнопка «назад» и заголовок 32 у левого края,
-/// на одном месте на всех экранах. Без onLeading кнопки нет (раздел боковой панели).
+/// Шапка вложенного экрана с кнопкой возврата и заголовком.
+///
+/// На iPhone заголовок стоит по центру, на Mac у левого края, как у разделов боковой панели.
+/// Если `onLeading` не задан, кнопки возврата нет.
 struct NavHeader<Trailing: View>: View {
     var title: String = ""
     var leading: Icon = .back
@@ -203,9 +200,9 @@ extension NavHeader where Trailing == EmptyView {
     }
 }
 
-/// Заголовок экрана на Mac (кадры «06 macOS»): 32 Bold у левого края, перед ним при
-/// необходимости круглая кнопка «назад». Высота 40 у всех экранов, чтобы содержимое
-/// начиналось на одной высоте.
+/// Заголовок экрана на Mac с необязательной кнопкой «Назад».
+///
+/// Высота одинакова на всех экранах, чтобы содержимое не сдвигалось при переходах.
 struct MacPageTitle: View {
     let title: String
     var leading: Icon = .back
@@ -214,7 +211,7 @@ struct MacPageTitle: View {
     var body: some View {
         HStack(spacing: 16) {
             if let onBack {
-                // Esc — то же, что кнопка «назад» или крестик.
+                // Esc закрывает экран так же, как кнопка.
                 CircleIconButton(icon: leading, action: onBack)
                     .accessibilityLabel(leading == .close ? "Закрыть" : "Назад")
                     .keyboardShortcut(.cancelAction)
@@ -230,9 +227,10 @@ struct MacPageTitle: View {
 }
 
 extension View {
-    /// Ширина вложенного экрана. iPhone и iPad: колонка до 640 по центру.
-    /// Mac: левая колонка сетки (441) у левого края, вровень с разделами, и не выше
-    /// панели из кадров: кнопки остаются под содержимым, а не уходят к низу большого окна.
+    /// Ограничивает ширину вложенного экрана.
+    ///
+    /// На iPhone и iPad содержимое стоит колонкой по центру, на Mac у левого края. Высота
+    /// на Mac тоже ограничена, чтобы в большом окне кнопки не уходили далеко от содержимого.
     func pageFrame() -> some View {
         #if os(macOS)
         return frame(maxWidth: Theme.macColumn + 2 * Theme.pagePadding, maxHeight: Theme.macPageHeight,
@@ -243,7 +241,7 @@ extension View {
         #endif
     }
 
-    /// Ширина кнопок внизу экрана: до 520 на iPhone и iPad, на всю колонку на Mac.
+    /// Ограничивает ширину кнопок внизу экрана. На Mac они занимают всю колонку.
     func actionsFrame() -> some View {
         #if os(macOS)
         return frame(maxWidth: .infinity)
@@ -255,7 +253,7 @@ extension View {
 
 // MARK: - Аватар
 
-/// Круг с инициалами: 42 pt в шапке, 62 pt в профиле.
+/// Круг с инициалами участника.
 struct InitialsAvatar: View {
     let name: String
     var size: CGFloat = 42
@@ -268,7 +266,7 @@ struct InitialsAvatar: View {
             .background(Theme.avatar, in: Circle())
     }
 
-    /// «Анна Орлова» → «АО», «Илья» → «ИЛ».
+    /// Первые буквы имени и фамилии. Если слово одно, берутся две его первые буквы.
     static func initials(_ name: String) -> String {
         let words = name.split(separator: " ").filter { !$0.isEmpty }
         if words.count >= 2 { return words.prefix(2).compactMap(\.first).map(String.init).joined().uppercased() }
@@ -278,7 +276,7 @@ struct InitialsAvatar: View {
 
 // MARK: - Карточка-таблица
 
-/// Строка таблицы: подпись слева (#63697C), значение справа (Bold).
+/// Строка таблицы `InfoCard`: подпись слева и значение справа.
 struct InfoRow: Identifiable {
     let id = UUID()
     let label: String
@@ -287,11 +285,10 @@ struct InfoRow: Identifiable {
     var action: (() -> Void)? = nil
 }
 
-/// Таблица на поверхности со скруглением 18 и линиями между строками (как
-/// «Плательщик / Номер платежа / Принят» и карточки профиля).
+/// Карточка с таблицей «подпись и значение».
 struct InfoCard: View {
     let rows: [InfoRow]
-    /// Фон карточки: #F4F5F9, на серой панели Mac белый (см. ResultScreen).
+    /// Фон карточки. На серой панели Mac он меняется на белый.
     @Environment(\.infoCardBackground) private var background
 
     var body: some View {
@@ -326,7 +323,7 @@ struct InfoCard: View {
 
 // MARK: - Статусы записей
 
-/// Капсула статуса записи журнала: точка 6 pt и подпись 12 pt.
+/// Цветная метка со статусом записи журнала.
 struct StatusPill: View {
     let status: JournalStatus
 
@@ -341,7 +338,7 @@ struct StatusPill: View {
         .background(Self.background(status), in: RoundedRectangle(cornerRadius: 9))
     }
 
-    /// Подписи статусов из макета.
+    /// Название статуса для пользователя.
     static func title(_ status: JournalStatus) -> String {
         switch status {
         case .unsynced: return "На устройстве"
@@ -369,7 +366,7 @@ struct StatusPill: View {
 
 // MARK: - Строка журнала
 
-/// Круг 40 pt со стрелкой: исходящая на поверхности, входящая на зеленом.
+/// Круг со стрелкой: исходящий или входящий платеж.
 struct DirectionIcon: View {
     let incoming: Bool
 
@@ -381,11 +378,11 @@ struct DirectionIcon: View {
     }
 }
 
-/// Строка записи: значок, «Оплата B7D2» / «От CA31», подпись, сумма и статус.
+/// Строка журнала: направление, контрагент, время, сумма и статус.
 struct JournalRowView: View {
     let title: String
     let subtitle: String
-    /// Сумма в копейках со знаком: минус для оплаты, плюс для поступления.
+    /// Сумма в копейках. У исходящего платежа отрицательная.
     let amount: Int64
     let incoming: Bool
     var status: JournalStatus? = nil
@@ -409,7 +406,7 @@ struct JournalRowView: View {
         .contentShape(Rectangle())
     }
 
-    /// «+800 ₽» и «−1 500 ₽» с узким неразрывным пробелом между разрядами.
+    /// Сумма со знаком, например «+800 ₽» или «−1 500 ₽».
     static func signed(_ amount: Int64) -> String {
         amount > 0 ? "+" + Money.format(amount) : Money.format(amount)
     }
@@ -417,8 +414,7 @@ struct JournalRowView: View {
 
 // MARK: - Плашки
 
-/// Плашка с значком и текстом: зеленая «Целостность журнала проверена»,
-/// серая «Резерв переводится с вашего счета», красная для ошибок.
+/// Плашка со значком и текстом: подсказка, успешная проверка или ошибка.
 struct NoticeCard: View {
     enum Tone { case neutral, success, error, accent }
 
@@ -462,7 +458,7 @@ struct NoticeCard: View {
 
 // MARK: - Поля ввода
 
-/// Поле формы из макета: подпись 14 pt над полем 52 pt на поверхности, текст 17 pt.
+/// Поле формы с подписью сверху.
 struct FormField<Field: View>: View {
     let title: String
     @ViewBuilder var field: () -> Field
@@ -481,7 +477,7 @@ struct FormField<Field: View>: View {
     }
 }
 
-/// Кнопки внизу экрана над полосой жестов, как в макете (отступ 20 pt).
+/// Кнопки, закрепленные внизу экрана.
 struct BottomActions<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
@@ -496,8 +492,7 @@ struct BottomActions<Content: View>: View {
 
 // MARK: - Экран результата
 
-/// «Штамп» 91 pt со значком 45 pt: успех (зеленый), ошибка (красный),
-/// нейтральный (поверхность), синий («Синхронизация»).
+/// Крупный круглый значок на экране результата. Цвет показывает успех или ошибку.
 struct ResultStamp: View {
     enum Tone { case success, error, neutral, accent }
 
@@ -541,9 +536,7 @@ extension EnvironmentValues {
     }
 }
 
-/// Экран результата из макета: крестик сверху, штамп, заголовок 29, пояснение,
-/// необязательное содержимое (сумма, таблица) и кнопки внизу. На Mac (кадры
-/// «macaccepted, macreceipt»): заголовок 32 в шапке, остальное в серой панели 441.
+/// Экран результата: значок, заголовок, пояснение, необязательное содержимое и кнопки.
 struct ResultScreen<Content: View, Actions: View>: View {
     let stamp: ResultStamp
     let title: String
@@ -634,12 +627,12 @@ extension ResultScreen where Content == EmptyView {
 
 // MARK: - Карточка остатка
 
-/// Синяя карточка «Доступно без сети» с узором из макета (353×195, радиус 24).
+/// Карточка с остатком, доступным для оплаты без сети.
 struct BalanceCard: View {
     let available: String
-    /// «из 10 000 ₽» или «Сертификат истёк».
+    /// Пояснение под суммой: размер резерва или сообщение об истекшем сертификате.
     let caption: String
-    /// «До 23 дек., 09:00» или «Обновите сертификат».
+    /// До какого времени действует сертификат или просьба его обновить.
     let validUntil: String
 
     var body: some View {
@@ -665,8 +658,9 @@ struct BalanceCard: View {
     }
 }
 
-/// Синий фон карточки с узором. Узор растягивается по карточке и обрезается по ее
-/// краям: картинка лежит поверх цвета, поэтому не меняет размер карточки.
+/// Синий фон карточки с узором.
+///
+/// Узор лежит поверх цвета и обрезается по краям, поэтому не влияет на размер карточки.
 struct WaveCardBackground: View {
     var body: some View {
         Theme.primary
@@ -679,7 +673,7 @@ struct WaveCardBackground: View {
 
 // MARK: - Предпросмотр компонентов
 
-/// Сводка компонентов в виде кадра «00 / Палитра и компоненты» для проверки в Xcode.
+/// Все компоненты на одном экране для предпросмотра в Xcode.
 struct DesignSystemPreview: View {
     var body: some View {
         ScrollView {
@@ -766,7 +760,7 @@ struct DesignSystemPreview: View {
 }
 
 extension JournalRowView {
-    /// Строка по записи журнала: «Оплата B7D2» со знаком минус или «От CA31» с плюсом.
+    /// Создает строку по записи журнала.
     init(item: JournalItem, subtitle: String, showStatus: Bool = true) {
         let incoming = item.direction == .incoming
         self.init(title: incoming ? "От \(item.counterparty)" : "Оплата \(item.counterparty)",

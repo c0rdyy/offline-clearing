@@ -1,13 +1,12 @@
-// Камера со сканированием QR-кодов (этап C6). Используется на экранах оплаты (C7,
-// код получателя) и приема (C8, код платежа); пока открывается из «Проверки сканера».
 import SwiftUI
 import AVFoundation
 import ClientQR
 
 extension QRScanner {
-    /// Запустить камеру, когда закончится переход на экран. Запуск камеры во время
-    /// анимации перехода на iPhone дает рывки и подвисание. Если экран успели закрыть
-    /// (задача .task отменена), камера не запускается.
+    /// Включает камеру после завершения перехода на экран.
+    ///
+    /// Запуск камеры во время анимации вызывает рывки на iPhone. Если экран успели закрыть,
+    /// камера не включается.
     @MainActor func startAfterTransition() async {
         #if os(iOS)
         try? await Task.sleep(for: .milliseconds(350))
@@ -17,6 +16,7 @@ extension QRScanner {
     }
 }
 
+/// Изображение камеры с рамкой и подсказкой о состоянии сканирования.
 struct ScannerView: View {
     @ObservedObject var scanner: QRScanner
 
@@ -67,6 +67,7 @@ struct ScannerView: View {
 }
 
 #if os(iOS)
+/// Слой с изображением камеры.
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
 
@@ -85,6 +86,7 @@ struct CameraPreview: UIViewRepresentable {
     }
 }
 #else
+/// Слой с изображением камеры.
 struct CameraPreview: NSViewRepresentable {
     let session: AVCaptureSession
 

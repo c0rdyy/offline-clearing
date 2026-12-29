@@ -1,10 +1,3 @@
-// Экран «Оплатить» (docs/05_Клиент.md, раздел 3; US-2, US-4; этап C7). Новый дизайн —
-// docs/12, шаг 5, раздел макета «02 Оплата»: сканер кода получателя («scan») →
-// сверка имени и короткого кода и сумма на цифровой клавиатуре («pay», «limit») →
-// «Подписать» с системным запросом Face ID / Touch ID → запись в журнал → синий экран
-// с QR-кодом платежа («code»). Отмена подписи — «cancel», нет камеры — «camera»,
-// чужой QR-код — «wrong». Сеть не нужна. Если есть незавершенная оплата, сразу
-// показывается ее код.
 import SwiftUI
 import os
 import LocalAuthentication
@@ -15,6 +8,10 @@ import ClientJournal
 import ClientNetwork
 import ClientQR
 
+/// Оплата без сети: сканирование кода получателя, ввод суммы, подпись и показ QR-кода платежа.
+///
+/// Код показывается только после записи платежа в журнал. Если есть незавершенная оплата,
+/// экран сразу открывает ее код.
 struct PayView: View {
     let profile: ParticipantProfile
 
@@ -22,7 +19,7 @@ struct PayView: View {
         case scan
         case amount(PayeeCode)
         case code(OutgoingPayment)
-        /// Подпись не выполнена: платеж не создан, лимит не изменился.
+        /// Подписать не удалось. Платеж не создан, остаток прежний.
         case failed(PayeeCode, title: String, message: String)
     }
 
@@ -34,7 +31,8 @@ struct PayView: View {
     @State private var step = Step.scan
     @State private var amountText = ""
     @State private var available: Int64?
-    /// Отказ, известный до Face ID (срок сертификата, оплата самому себе).
+    /// Причина отказа, известная до подписи: истек сертификат или получатель совпадает
+    /// с плательщиком.
     @State private var message = ""
     @State private var busy = false
     @State private var loaded = false
@@ -60,7 +58,7 @@ struct PayView: View {
             }
         }
         .animation(Theme.pushTransition, value: stepKey)
-        // Легкая вибрация на iPhone, когда код получателя распознан.
+        // Короткая вибрация, когда код получателя распознан.
         .sensoryFeedback(.impact(weight: .light), trigger: scanner.result)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
@@ -70,7 +68,7 @@ struct PayView: View {
         }
         .onDisappear {
             scanner.stop()
-            // Подписанный платеж уходит на узел без нажатия «Синхронизировать» (этап E8).
+            // Подписанный платеж сразу отправляется на узел, если есть сеть.
             AppSyncController.shared.entriesChanged()
         }
         .onChange(of: scanner.result) { _, result in
@@ -110,7 +108,6 @@ struct PayView: View {
                     .font(Theme.font(32, .bold)).monospacedDigit()
                     .foregroundStyle(Theme.primary)
                     .padding(.top, 10)
-                // Обычное поле ввода: курсор, стирание, выделение и вставка работают как везде.
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     TextField("0", text: Binding(get: { amountText },
                                                  set: { amountText = Self.sanitizedAmount($0) }))
@@ -223,8 +220,10 @@ struct PayView: View {
 
     private var amount: Int64? { Money.parseRubles(amountText) }
 
-    /// Ввод суммы с клавиатуры Mac: цифры и одна запятая (точка становится запятой),
-    /// не больше 7 цифр рублей и 2 знаков копеек, без ведущих нулей.
+    /// Приводит введенный текст к допустимой сумме.
+    ///
+    /// Остаются цифры и одна запятая, точка заменяется запятой. Допускается не больше 7 цифр
+    /// рублей и 2 цифр копеек, лишние нули в начале убираются.
     static func sanitizedAmount(_ raw: String) -> String {
         var rubles = ""
         var kopecks: String?
@@ -244,7 +243,7 @@ struct PayView: View {
         return (rubles.isEmpty ? "0" : rubles) + "," + kopecks
     }
 
-    /// «1 200 ₽», «150,5 ₽» по мере ввода; пустое поле — «0 ₽» серым.
+    /// Введенная сумма в рублях с разделением разрядов.
     private var amountDisplay: String {
         guard !amountText.isEmpty else { return "0 ₽" }
         let parts = amountText.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
@@ -265,7 +264,7 @@ struct PayView: View {
         return "Доступно без сети \(Money.format(available))"
     }
 
-    /// Причина, по которой подписать нельзя: сумма выше лимита или отказ до Face ID.
+    /// Причина, по которой сейчас нельзя подписать платеж.
     private var problem: String? {
         if !message.isEmpty { return message }
         if let amount, let available, amount > available {
@@ -276,8 +275,10 @@ struct PayView: View {
 
     // MARK: Действия
 
-    /// Прочитать остаток и незавершенную оплату. Возвращает true, если нужна камера:
-    /// экран открыт впервые и незавершенной оплаты нет.
+    /// Читает остаток и незавершенную оплату.
+    ///
+    /// Возвращает `true`, если нужно включить камеру: экран открыт впервые и незавершенной
+    /// оплаты нет.
     private func load() -> Bool {
         guard !loaded else { return false }
         loaded = true
@@ -312,7 +313,7 @@ struct PayView: View {
                 show(.code(pending))
                 return
             }
-            // Отказ по лимиту и сроку сертификата — до Face ID (US-2).
+            // Остаток и срок сертификата проверяются до запроса Face ID.
             try payer.check(payeeId: payee.payeeId, amount: amount, now: now)
             last = try payer.lastOwnTransaction()
             guard let loaded = try AppKeys.manager.load() else {
@@ -330,11 +331,11 @@ struct PayView: View {
 
         busy = true
         message = ""
-        let started = ContinuousClock.now  // замер D2: «Подписать» → QR-код, с Face ID
+        let started = ContinuousClock.now  // для экрана замеров
         let certificate = payer.certificate
         let box = Unchecked(payer)
-        // Подпись ждет Face ID / Touch ID, поэтому не на главном потоке; журнал
-        // в фоне не трогаем. Запись в журнал — снова на главном, до показа кода.
+        // Подпись ждет Face ID или Touch ID, поэтому выполняется не на главном потоке.
+        // Журнал читается и пишется только на главном, до показа кода.
         Task.detached {
             let signed: Result<ClearingProtocol.Transaction, Error>
             do {
@@ -367,7 +368,7 @@ struct PayView: View {
         }
     }
 
-    /// Человек отменил Face ID / Touch ID или система прервала запрос.
+    /// Отменил ли пользователь подтверждение Face ID или Touch ID, либо его прервала система.
     private static func isCancelled(_ error: Error) -> Bool {
         var current: NSError? = error as NSError
         while let ns = current {
@@ -389,11 +390,10 @@ struct PayView: View {
     }
 }
 
-/// Цифровая клавиатура суммы из макета: 3×4, цифры 29 pt, запятая и стирание.
-/// На Mac сумму можно набирать и с клавиатуры.
+/// Цифровая клавиатура для суммы. На Mac сумму можно вводить и с обычной клавиатуры.
 private struct AmountKeypad: View {
     @Binding var text: String
-    /// На Mac (кадр «macOS · macpay») клавиш нет: сумма набирается с клавиатуры.
+    /// Показывать ли кнопки с цифрами.
     var showsKeys = true
     var submit: () -> Void
     @FocusState private var focused: Bool
@@ -446,7 +446,7 @@ private struct AmountKeypad: View {
         }
     }
 
-    /// Не больше двух знаков после запятой и 7 цифр рублей; ведущий ноль заменяется.
+    /// Добавляет цифру, запятую или удаляет последний символ.
     private func press(_ key: String) {
         switch key {
         case "⌫":
@@ -473,8 +473,10 @@ private struct AmountKeypad: View {
     }
 }
 
-/// Передать в фоновую задачу объект без Sendable. Ключ устройства только подписывает,
-/// плательщик используется снова только на главном потоке.
+/// Передает в фоновую задачу объект, который не помечен как `Sendable`.
+///
+/// Это безопасно: в фоне ключ только подписывает, а плательщик снова используется
+/// уже на главном потоке.
 private struct Unchecked<Value>: @unchecked Sendable {
     let value: Value
     init(_ value: Value) { self.value = value }

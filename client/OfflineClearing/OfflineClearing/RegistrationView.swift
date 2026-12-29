@@ -1,12 +1,10 @@
-// Экран «Регистрация» (US-1, этап C4; новый дизайн — docs/12, шаг 4, кадры
-// «Кошелёк · reg» и «Кошелёк · regfail»). Адрес узла, имя, одноразовый код оператора
-// и резерв. Подпись запроса подтверждает системный запрос Face ID или Touch ID
-// (экран-имитация «Подтверждение» из макета не нужен: его рисует система).
-// Неверный или просроченный код — экран «Код не подходит».
 import SwiftUI
 import ClearingProtocol
 import ClientNetwork
 
+/// Регистрация участника по одноразовому коду оператора.
+///
+/// Запрос подписывается ключом устройства, поэтому система просит Face ID или Touch ID.
 struct RegistrationView: View {
     @Binding var profile: ParticipantProfile?
 
@@ -19,7 +17,7 @@ struct RegistrationView: View {
     @State private var failure: Failure?
     @State private var showService = false
 
-    /// Ошибка регистрации на отдельном экране результата.
+    /// Ошибка, которая показывается на отдельном экране.
     struct Failure: Identifiable {
         let id = UUID()
         let title: String
@@ -56,7 +54,7 @@ struct RegistrationView: View {
                         .frame(width: 56, height: 56)
                         .background(Theme.primarySoft, in: RoundedRectangle(cornerRadius: 20))
                     Spacer()
-                    // Проверки сканера и ключа до регистрации («Служебное»).
+                    // Проверить камеру и ключ можно еще до регистрации.
                     CircleIconButton(icon: .service) { showService = true }
                         .accessibilityLabel("Служебное")
                 }
@@ -152,7 +150,7 @@ struct RegistrationView: View {
                                                            profiles: AppProfile.store, name: name, code: code,
                                                            reserveAmount: amount)
                 profile = result
-                // Уведомления об исполнении платежей (этап E10): спросить разрешение сразу.
+                // Разрешение на уведомления запрашивается сразу после регистрации.
                 AppNotifications.shared.profileReady(result)
             } catch {
                 show(error)
@@ -161,8 +159,10 @@ struct RegistrationView: View {
         }
     }
 
-    /// Неверный или просроченный код от узла — экран «Код не подходит»; ошибки полей —
-    /// подсказка под формой; остальное (нет связи, отмена Face ID) — экран с текстом ошибки.
+    /// Показывает ошибку регистрации.
+    ///
+    /// Ошибка заполнения выводится под формой. Неподходящий код, отсутствие связи и отмена
+    /// Face ID открывают отдельный экран.
     private func show(_ error: Error) {
         if let error = error as? RegistrationError {
             hint = error.description

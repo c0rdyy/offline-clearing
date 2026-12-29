@@ -1,13 +1,3 @@
-// Автосинхронизация на переднем плане (docs/10, пп. 3.1, 3.2, В7; этап E8).
-//
-// Поводы: запуск и возврат в приложение (scenePhase), появление сети (NWPathMonitor),
-// закрытие экранов оплаты и приема. Решает, синхронизироваться ли, общий объект
-// AutoSync (этап E7). Автоматические поводы работают только с ключом синхронизации:
-// без него приложение не просит Face ID само, синхронизация остается ручной.
-// Ручная синхронизация (В7) — потянуть вниз журнал и экран «Синхронизация» в профиле.
-// Пока приложение запущено, таймер забирает отчет через 2 минуты после клиринга по
-// расписанию; фоновые запуски — в BackgroundSync (этап E9). Уведомления об исполнении,
-// приостановке и ошибках — в AppNotifications (этап E10).
 import Foundation
 import Network
 import Observation
@@ -29,14 +19,22 @@ enum AppSyncError: Error, CustomStringConvertible {
     }
 }
 
+/// Автоматическая синхронизация, пока приложение открыто.
+///
+/// Синхронизация запускается при открытии приложения и возврате в него, при появлении сети,
+/// после оплаты или приема платежа и вскоре после клиринга по расписанию. Решение, пора ли
+/// обращаться к узлу, принимает `AutoSync`. Работой в фоне занимается `BackgroundSync`.
+///
+/// Автоматические запуски используют только ключ синхронизации, поэтому никогда
+/// не вызывают запрос Face ID. Без этого ключа синхронизацию запускает пользователь.
 @MainActor
 @Observable
 final class AppSyncController {
     static let shared = AppSyncController()
 
-    /// Состояние для строки на главном экране и баннера.
+    /// Состояние синхронизации для главного экрана.
     private(set) var state = AutoSync.State()
-    /// Результат последней успешной синхронизации (экран «Синхронизация»).
+    /// Результат последней успешной синхронизации.
     private(set) var lastOutcome: SyncOutcome?
 
     @ObservationIgnored private var auto: AutoSync?
@@ -45,21 +43,21 @@ final class AppSyncController {
     @ObservationIgnored private var clearingTask: Task<Void, Never>?
     @ObservationIgnored private var clearingWakeupAt: Int64?
     @ObservationIgnored private var monitor: NWPathMonitor?
-    /// Есть ли сеть по NWPathMonitor; nil — монитор еще не ответил.
+    /// Есть ли сеть. Значения нет, пока система не сообщила состояние.
     private(set) var networkAvailable: Bool?
     @ObservationIgnored private var launched = false
-    /// Запрошена ручная синхронизация: без ключа синхронизации можно подписать ключом платежей.
-    /// Сбрасывается в начале синхронизации, которая его использовала (ручной повод мог
-    /// дождаться окончания уже идущей автоматической).
+    /// Пользователь запросил синхронизацию сам, поэтому запрос можно подписать ключом платежей.
+    ///
+    /// Сбрасывается в начале синхронизации, которая использовала этот признак: ручной запуск
+    /// может дожидаться окончания автоматического.
     @ObservationIgnored private var manualRequested = false
 
     private init() {}
 
-    /// Связь для подписи на главном экране.
+    /// Состояние связи с узлом.
     enum Connection { case online, noNetwork, nodeUnreachable }
 
-    /// Сети нет — «Без сети» сразу, по монитору. Сеть есть, но последняя попытка
-    /// синхронизации не дошла до узла — «Узел недоступен».
+    /// Отсутствие сети видно сразу, а недоступность узла только после неудачной синхронизации.
     var connection: Connection {
         if networkAvailable == false { return .noNetwork }
         if state.offline { return .nodeUnreachable }
@@ -68,7 +66,7 @@ final class AppSyncController {
 
     // MARK: Поводы
 
-    /// Следить за сетью, пока приложение запущено (в фоне iOS приложение приостанавливает).
+    /// Начинает следить за состоянием сети.
     func start() {
         guard monitor == nil else { return }
         let monitor = NWPathMonitor()
@@ -84,18 +82,18 @@ final class AppSyncController {
         #endif
     }
 
-    /// Окно стало активным: первый раз — запуск, дальше — возврат на передний план.
+    /// Обрабатывает запуск приложения или возврат на передний план.
     func sceneBecameActive() {
         let trigger: SyncTrigger = launched ? .foreground : .launch
         if !launched, let profile = AppProfile.load(), AppSync.enabled(for: profile) {
-            // Зарегистрированы до этапа E10: разрешение на уведомления спросить при первом запуске.
+            // Участник мог зарегистрироваться в версии приложения без уведомлений.
             AppNotifications.shared.profileReady(profile)
         }
         launched = true
         Task { await automatic(trigger) }
     }
 
-    /// Закрыт экран оплаты или приема: в журнале могла появиться запись.
+    /// Сообщает, что в журнале могла появиться новая запись.
     func entriesChanged() {
         Task { await automatic(.newEntry) }
     }
@@ -103,20 +101,23 @@ final class AppSyncController {
     private func pathChanged(_ available: Bool) {
         let before = networkAvailable
         networkAvailable = available
-        // Первое сообщение монитора при запуске — не появление сети: запуск обрабатывает scenePhase.
+        // Первое сообщение монитора лишь описывает текущее состояние сети. Запуск приложения
+        // обрабатывается отдельно.
         if available, before == false {
             Task { await automatic(.network) }
         }
     }
 
-    /// Автоматический повод: только если ключ синхронизации привязан и есть на устройстве.
+    /// Синхронизируется без участия пользователя, если на устройстве есть ключ синхронизации.
     @discardableResult
     func automatic(_ trigger: SyncTrigger) async -> AutoSyncResult? {
         guard let profile = AppProfile.load(), AppSync.enabled(for: profile) else { return nil }
         return await autoSync(for: profile).trigger(trigger)
     }
 
-    /// Ручная синхронизация: ключом синхронизации, а без него ключом платежей с Face ID.
+    /// Синхронизируется по запросу пользователя.
+    ///
+    /// Если ключа синхронизации нет, запрос подписывает ключ платежей с подтверждением Face ID.
     @discardableResult
     func manual() async -> AutoSyncResult? {
         guard let profile = AppProfile.load() else { return nil }
@@ -127,7 +128,7 @@ final class AppSyncController {
         return result
     }
 
-    /// Строка состояния; до первой синхронизации в этом запуске — время из прошлых запусков.
+    /// Строка состояния. До первой синхронизации показывает время из прошлого запуска.
     func statusText(now: Date) -> String {
         var shown = state
         if shown.lastSuccessAt == nil {
@@ -140,7 +141,7 @@ final class AppSyncController {
 
     private func autoSync(for profile: ParticipantProfile) -> AutoSync {
         if let auto, participantId == profile.participantId { return auto }
-        // Новый участник (после сброса и регистрации): состояние прежнего не переносится.
+        // После сброса регистрации участник новый, состояние прежнего ему не подходит.
         retryTask?.cancel()
         let created = AutoSync(lastSuccessAt: AppJournal.lastSyncAt.map(TimeInterval.init),
                                sync: { [weak self] in
@@ -148,13 +149,14 @@ final class AppSyncController {
                                    return try await self.runSync()
                                },
                                hasUnsyncedEntries: {
-                                   // Журнал не открылся — считаем, что записи есть: пропускать нельзя.
+                                   // Если журнал не открылся, считаем,
+                                   // что неотправленные записи есть.
                                    ((try? AppJournal.journal().unsyncedCount()) ?? 1) > 0
                                },
                                scheduleRetry: { [weak self] delay in self?.scheduleRetry(delay) })
         created.onStateChange = { [weak self] in self?.state = $0 }
         created.onAttention = { [weak self] message in
-            // Одно уведомление на ошибку: AutoSync не повторяет его, пока ошибка та же.
+            // AutoSync сообщает об одной и той же ошибке только один раз.
             let suspended = self?.lastOutcome?.suspendedMessage == message
             AppNotifications.shared.deliver(suspended ? Notices.suspended(message: message)
                                                       : Notices.attention(message: message))
@@ -170,7 +172,7 @@ final class AppSyncController {
         let allowPaymentKey = manualRequested
         manualRequested = false
         guard let key = try AppSync.requestKey(for: profile) else { throw AppSyncError.keyMissing }
-        // Автоматическая синхронизация никогда не просит Face ID.
+        // Автоматическая синхронизация не должна вызывать запрос Face ID.
         guard key.kind == .sync || allowPaymentKey else { throw AppSyncError.autoSyncOff }
         let synchronizer = Synchronizer(transport: NodeClient(baseURL: profile.nodeURL),
                                         journal: try AppJournal.journal(), profiles: AppProfile.store,
@@ -179,8 +181,8 @@ final class AppSyncController {
         do {
             outcome = try await synchronizer.run(profile: profile, key: key, now: AppJournal.now)
         } catch let failure as NodeClientError where key.kind == .sync && failure.code == "sync_key_not_set" {
-            // Узел не знает ключа синхронизации (например, база узла восстановлена из копии):
-            // забыть его, чтобы главный экран снова предложил включение.
+            // Узел не знает этого ключа, например после восстановления базы из копии. Забываем
+            // ключ, чтобы главный экран снова предложил включить автосинхронизацию.
             _ = AppSync.forgetSyncKey()
             AppJournal.notifyChanged()
             guard allowPaymentKey, let paymentKey = try AppKeys.manager.load() else {
@@ -200,9 +202,9 @@ final class AppSyncController {
         return outcome
     }
 
-    /// Пока приложение запущено: забрать отчет через 2 минуты после ближайшего клиринга
-    /// по расписанию (docs/10, п. 4.5). На iOS в фоне таймер стоит вместе с приложением,
-    /// там работает фоновая задача.
+    /// Назначает синхронизацию вскоре после ближайшего клиринга, чтобы сразу получить отчет.
+    ///
+    /// На iOS в фоне таймер останавливается вместе с приложением, и отчет забирает фоновая задача.
     private func scheduleClearingWakeup() {
         let clearingAt = AppJournal.syncState.load().nextClearingAt
         guard clearingAt != clearingWakeupAt || clearingTask == nil else { return }
