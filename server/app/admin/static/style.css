@@ -29,6 +29,7 @@
   --success-soft: #e2f5ec;
   --danger: #af3527;
   --danger-soft: #feefea;
+  --readable-width: 1100px;
 }
 
 /* --- Основа --- */
@@ -113,8 +114,11 @@ a:hover { text-decoration: underline; }
 .logout { margin-top: auto; padding: 24px 6px 3px; }
 .logout p { margin-bottom: 10px; text-align: center; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 
-.content { flex: 1; min-width: 0; max-width: 1080px; padding: 40px 49px 64px 46px; }
+.content { flex: 1; min-width: 0; padding: 40px 49px 64px 46px; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 56px; margin-bottom: 48px; }
+
+/* Таблицы занимают всю ширину окна, остальное ограничено, чтобы строки легко читались. */
+.cards, .facts, .form-layout, .actions.stretch, .alert, .violation details { max-width: var(--readable-width); }
 
 /* --- Кнопки --- */
 
