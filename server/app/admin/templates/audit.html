@@ -1,16 +1,26 @@
 {% extends "base.html" %}
-{% block title %}Журнал действий{% endblock %}
+{% set section = "audit" %}
+{% block title %}Аудит{% endblock %}
 {% block content %}
-<h1>Журнал действий администратора</h1>
+<div class="table-wrap">
 <table>
-  <tr><th>Время</th><th>Администратор</th><th>Действие</th><th>Подробности</th></tr>
-  {% for entry, login in entries %}
-  <tr>
-    <td>{{ entry.created_at|dt }}</td>
-    <td>{{ login or "—" }}</td>
-    <td>{{ entry.action }}</td>
-    <td class="mono">{% for k, v in entry.details.items() %}{{ k }}={{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+  <thead><tr><th>Время</th><th>Оператор</th><th>Действие</th><th>Объект</th></tr></thead>
+  <tbody>
+  {% for e in entries %}
+  <tr data-action="{{ e.action }}">
+    <td>{{ e.created_at|time }}</td>
+    <td>{{ e.login or "Узел" }}</td>
+    <td>{{ e.title }}{% if e.note %}<span class="sub muted">{{ e.note }}</span>{% endif %}</td>
+    <td>
+      {% if e.participant_id %}{{ ui.person(e.participant_id, names) }}
+      {% elif e.run_id %}<a href="/admin/clearing/{{ e.run_id }}">Сеанс № {{ e.run_id }}</a>
+      {% else %}{{ e.subject or "—" }}{% endif %}
+    </td>
   </tr>
+  {% else %}
+  <tr><td colspan="4" class="empty">Записей пока нет</td></tr>
   {% endfor %}
+  </tbody>
 </table>
+</div>
 {% endblock %}

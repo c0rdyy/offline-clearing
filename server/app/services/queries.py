@@ -83,7 +83,7 @@ def participant_card(db: Session, participant_id: uuid.UUID, limit: int = 200) -
         transactions=list(db.scalars(
             select(Transaction)
             .where(or_(Transaction.payer_id == participant_id, Transaction.payee_id == participant_id))
-            .order_by(Transaction.received_at.desc(), Transaction.seq.desc())
+            .order_by(Transaction.created_at.desc(), Transaction.received_at.desc())
             .limit(limit)
         )),
         ledger=list(db.scalars(
@@ -94,6 +94,16 @@ def participant_card(db: Session, participant_id: uuid.UUID, limit: int = 200) -
         )),
         debt=int(db.scalar(select(func.coalesce(func.sum(Debt.amount), 0)).where(Debt.participant_id == participant_id))),
     )
+
+
+TRANSACTIONS_LIMIT = 200
+
+
+def transactions(db: Session, limit: int = TRANSACTIONS_LIMIT) -> list[Transaction]:
+    """Последние транзакции всех участников по времени оформления."""
+    return list(db.scalars(
+        select(Transaction).order_by(Transaction.created_at.desc(), Transaction.received_at.desc()).limit(limit)
+    ))
 
 
 def audit_log(db: Session, limit: int = 500) -> list[tuple[AdminAuditLog, str | None]]:

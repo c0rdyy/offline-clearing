@@ -1,32 +1,57 @@
 {% extends "base.html" %}
-{% block title %}Сеанс {{ d.run.id }}{% endblock %}
+{% set section = "clearing" %}
+{% set run = d.run %}
+{% block title %}Сеанс № {{ run.id }}{% endblock %}
 {% block content %}
-<h1>Сеанс клиринга № {{ d.run.id }}</h1>
-<p>Запущен {{ d.run.started_at|dt }}{% if d.started_by %} администратором {{ d.started_by }}{% elif d.run.trigger.value == "scheduled" %} по расписанию (слот {{ d.run.scheduled_for|dt }}){% endif %}, завершен {{ d.run.finished_at|dt }}.
-   Исполнено транзакций: <strong>{{ d.run.tx_count }}</strong> на {{ d.run.total_amount|money }}.</p>
-
-<h2>Позиции участников</h2>
+<div class="table-wrap">
 <table>
-  <tr><th>Участник</th><th class="num">Исходящие (paid)</th><th class="num">Входящие (received)</th><th class="num">Нетто (net)</th>
-      <th class="num">Свободный остаток сейчас</th><th class="num">Резерв сейчас</th></tr>
-  {% set ns = namespace(paid=0, received=0, net=0) %}
+  <thead><tr><th>Участник</th><th>Отправлено</th><th>Получено</th><th>Позиция</th><th>Свободно сейчас</th><th>Резерв сейчас</th></tr></thead>
+  <tbody>
   {% for pos, acc in d.positions %}
-  {% set ns.paid = ns.paid + pos.paid %}{% set ns.received = ns.received + pos.received %}{% set ns.net = ns.net + pos.net %}
-  <tr><td><a href="/admin/participants/{{ pos.participant_id }}">{{ names.get(pos.participant_id, "?") }}</a></td>
-      <td class="num">{{ pos.paid|money }}</td><td class="num">{{ pos.received|money }}</td><td class="num">{{ pos.net|money }}</td>
-      <td class="num">{{ acc.balance|money }}</td><td class="num">{{ acc.reserved|money }}</td></tr>
+  <tr>
+    <td>{{ ui.person(pos.participant_id, names) }}</td>
+    <td class="amount">{{ pos.paid|rub }}</td>
+    <td class="amount">{{ pos.received|rub }}</td>
+    <td class="amount">{{ pos.net|rub_signed }}</td>
+    <td class="amount muted">{{ acc.balance|rub }}</td>
+    <td class="amount muted">{{ acc.reserved|rub }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6" class="empty">В сеансе не было операций</td></tr>
   {% endfor %}
-  <tr><th>Итого</th><th class="num">{{ ns.paid|money }}</th><th class="num">{{ ns.received|money }}</th><th class="num">{{ ns.net|money }}</th><th></th><th></th></tr>
+  </tbody>
 </table>
+</div>
+
+<div class="cards run-summary">
+  <dl class="facts">
+    {{ ui.fact("Сумма позиций", d.positions|map(attribute=0)|sum(attribute="net")|rub) }}
+    {{ ui.fact("Статус", RUN_STATUS_LABELS.get(run.status, run.status)) }}
+    {{ ui.fact("Исполнено", run.tx_count|plural("операция", "операции", "операций")) }}
+  </dl>
+  <dl class="facts">
+    {{ ui.fact("Общий объём", run.total_amount|rub) }}
+    {% if run.trigger.value == "scheduled" %}
+    <div><dt>Запуск</dt><dd>По расписанию, слот {{ run.scheduled_for|time }}</dd></div>
+    {% else %}
+    {{ ui.fact("Запуск", "Вручную, " ~ d.started_by if d.started_by else "Вручную") }}
+    {% endif %}
+    {{ ui.fact("Завершён", run.finished_at|time) }}
+  </dl>
+</div>
 
 <h2>Итоговые переводы</h2>
+<div class="table-wrap">
 <table>
-  <tr><th>Должник</th><th>Кредитор</th><th class="num">Сумма</th></tr>
+  <thead><tr><th>Должник</th><th>Кредитор</th><th>Сумма</th></tr></thead>
+  <tbody>
   {% for t in d.transfers %}
-  <tr><td>{{ names.get(t.debtor_id, "?") }}</td><td>{{ names.get(t.creditor_id, "?") }}</td><td class="num">{{ t.amount|money }}</td></tr>
+  <tr class="transfer"><td>{{ ui.person(t.debtor_id, names) }}</td><td>{{ ui.person(t.creditor_id, names) }}</td><td class="amount">{{ t.amount|rub }}</td></tr>
   {% else %}
-  <tr><td colspan="3" class="muted">Переводов нет</td></tr>
+  <tr><td colspan="3" class="empty">Переводов нет</td></tr>
   {% endfor %}
+  </tbody>
 </table>
-<p class="muted">{{ d.run.tx_count }} транзакций заменены {{ d.transfers|length }} переводами.</p>
+</div>
+<div class="actions"><a class="button" href="/admin/clearing">{{ ui.icon("back") }}К сеансам</a></div>
 {% endblock %}

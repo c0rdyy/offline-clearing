@@ -1,30 +1,53 @@
 {% extends "base.html" %}
+{% set section = "violations" %}
 {% block title %}Нарушения{% endblock %}
 {% block content %}
-<h1>Нарушения</h1>
 {% for row in rows %}
 {% set v = row.violation %}
-<div class="card" id="v{{ v.id }}">
-  <h2 style="margin-top:0">№ {{ v.id }}. {{ VIOLATION_LABELS[v.kind.value]|capitalize }}:
-    <a href="/admin/participants/{{ row.participant.id }}">{{ row.participant.name }}</a>, платеж № {{ v.seq }}</h2>
-  <p>Выявлено {{ v.detected_at|dt }}{% if v.detected_by %} при синхронизации участника {{ names.get(v.detected_by, "?") }}{% endif %}.
-     Статус нарушителя: <span class="status-{{ row.participant.status.value }}">{{ STATUS_LABELS[row.participant.status.value] }}</span></p>
-  <p>Покрытие: из резерва {{ v.covered_reserve|money }}, со счета {{ v.covered_balance|money }},
-     оператором {{ v.covered_operator|money }}; задолженность {{ row.debt|money }}</p>
-  <table>
-    <tr><th>Доказательство: подписанная транзакция</th><th>Получатель</th><th class="num">Сумма</th><th class="num">seq</th>
-        <th class="num">Накоплено</th><th>prev_hash</th><th>tx_id</th><th>Оформлена</th></tr>
+{% set p = row.participant %}
+<section class="violation" id="v{{ v.id }}" data-participant="{{ p.id }}" data-seq="{{ v.seq }}">
+  <h2>{{ VIOLATION_LABELS[v.kind.value] }}</h2>
+  <p class="muted">Участник {{ ui.person(p.id, names) }}: {{ STATUS_LABELS[p.status.value]|lower }}. {{ VIOLATION_NOTES[v.kind.value] }}</p>
+
+  <div class="cards">
     {% for t in row.evidence %}
-    <tr>
-      <td class="mono">{{ t.tx_hash.hex() }}</td>
-      <td>{{ names.get(t.payee_id, "?") }}</td>
-      <td class="num">{{ t.amount|money }}</td><td class="num">{{ t.seq }}</td><td class="num">{{ t.cumulative|money }}</td>
-      <td class="mono">{{ t.prev_hash|short_hex }}</td><td class="mono">{{ t.tx_id }}</td><td>{{ t.created_at|dt }}</td>
-    </tr>
-    <tr><td colspan="8" class="mono muted" style="word-break:break-all">raw: {{ t.raw.hex() }}</td></tr>
+    <dl class="facts">
+      <div><dt>Плательщик</dt><dd>{{ ui.person(t.payer_id, names, link=false) }}</dd></div>
+      {{ ui.fact("Номер платежа", "№ %s"|format(t.seq)) }}
+      <div><dt>Получатель</dt><dd>{{ ui.person(t.payee_id, names) }}</dd></div>
+      {{ ui.fact("Сумма", t.amount|rub) }}
+      {{ ui.fact("Накоплено", t.cumulative|rub) }}
+      {{ ui.fact("Оформлена", t.created_at|time) }}
+      {{ ui.fact("Хеш тела", t.body_hash|short_hash) }}
+    </dl>
     {% endfor %}
-  </table>
-</div>
+  </div>
+
+  <dl class="facts">
+    {{ ui.fact("Выявлено", v.detected_at|time) }}
+    {% if v.detected_by %}<div><dt>Выявлено при синхронизации</dt><dd>{{ ui.person(v.detected_by, names) }}</dd></div>{% endif %}
+    {{ ui.fact("Покрыто из резерва", v.covered_reserve|rub) }}
+    {{ ui.fact("Покрыто со счёта", v.covered_balance|rub) }}
+    {{ ui.fact("Покрыто оператором", v.covered_operator|rub) }}
+    {{ ui.fact("Задолженность участника", row.debt|rub) }}
+  </dl>
+
+  <details>
+    <summary>Подписанные записи{{ ui.icon("next") }}</summary>
+    <div class="details-body">
+      {% for t in row.evidence %}
+      <dl class="record">
+        <dt>Хеш записи</dt><dd class="mono">{{ t.tx_hash.hex() }}</dd>
+        <dt>Хеш предыдущей записи</dt><dd class="mono">{{ t.prev_hash.hex() }}</dd>
+        <dt>Идентификатор платежа</dt><dd class="mono">{{ t.tx_id }}</dd>
+        <dt>Запись с подписью</dt><dd class="mono">{{ t.raw.hex() }}</dd>
+      </dl>
+      {% endfor %}
+    </div>
+  </details>
+
+  <div class="actions"><a class="button primary" href="/admin/participants/{{ p.id }}">{{ ui.icon("user") }}К участнику</a></div>
+</section>
 {% else %}
 <p class="muted">Нарушений не выявлено.</p>
 {% endfor %}

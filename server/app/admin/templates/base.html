@@ -1,32 +1,46 @@
+{% import "_ui.html" as ui with context %}
 <!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Узел{% endblock %} · Администратор</title>
+  <title>{% block title %}Узел{% endblock %} · Панель оператора</title>
   <link rel="stylesheet" href="/admin/static/style.css">
+  <script src="/admin/static/panel.js" defer></script>
 </head>
 <body>
-{% if admin %}
-<header>
-  <strong>Узел взаиморасчетов</strong>
-  <nav>
-    <a href="/admin/participants">Участники</a>
-    <a href="/admin/clearing">Клиринг</a>
-    <a href="/admin/violations">Нарушения</a>
-    <a href="/admin/settings">Настройки</a>
-    <a href="/admin/audit">Журнал действий</a>
-  </nav>
-  <form method="post" action="/admin/logout" class="inline">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <span class="muted">{{ admin.login }}</span> <button type="submit">Выйти</button>
-  </form>
-</header>
-{% endif %}
-<main>
-  {% if error %}<p class="error">{{ error }}</p>{% endif %}
-  {% if notice %}<p class="notice">{{ notice }}</p>{% endif %}
-  {% block content %}{% endblock %}
-</main>
+{% block body %}
+<div class="layout">
+  <div class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">{{ ui.icon("logo") }}</span>
+      <span><span class="brand-name">Offline Clearing</span><span class="brand-role">Панель оператора</span></span>
+    </div>
+    <nav class="nav" aria-label="Разделы">
+      {% for key, title, icon in [
+        ("participants", "Участники", "user"),
+        ("transactions", "Транзакции", "clock"),
+        ("clearing", "Клиринг", "logo"),
+        ("violations", "Нарушения", "alert"),
+        ("audit", "Аудит", "shield"),
+        ("settings", "Настройки", "settings"),
+      ] %}
+      <a href="/admin/{{ key }}"{% if key == section %} aria-current="page"{% endif %}>{{ ui.icon(icon) }}{{ title }}</a>
+      {% endfor %}
+    </nav>
+    <form method="post" action="/admin/logout" class="logout">
+      {{ ui.csrf(csrf_token) }}
+      <p>{{ admin.login }}</p>
+      <button type="submit" class="button neutral">Выйти</button>
+    </form>
+  </div>
+  <main class="content">
+    <div class="page-head"><h1>{% block heading %}{{ self.title() }}{% endblock %}</h1>{% block head_action %}{% endblock %}</div>
+    {% if error %}<p class="alert error" role="alert">{{ error }}</p>{% endif %}
+    {% if notice %}<p class="alert success" role="status">{{ notice }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}
 </body>
 </html>

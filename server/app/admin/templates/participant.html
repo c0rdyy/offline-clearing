@@ -1,102 +1,148 @@
 {% extends "base.html" %}
+{% set section = "participants" %}
 {% set p = card.participant %}
+{% set status = p.status.value %}
+{% set account = card.account %}
 {% block title %}{{ p.name }}{% endblock %}
 {% block content %}
-<h1>{{ p.name }} <span class="mono muted">{{ p.id.hex[:4]|upper }}</span></h1>
-<div class="grid">
-  <div class="card">
-    <p>Статус: <span class="status-{{ p.status.value }}">{{ STATUS_LABELS[p.status.value] }}</span>
-      {% if p.status_reason %}<br><span class="muted">{{ p.status_reason }}</span>{% endif %}</p>
-    <p class="mono">{{ p.id }}</p>
-    <p>Свободный остаток: <strong>{{ card.account.balance|money }}</strong><br>
-       Резерв: <strong>{{ card.account.reserved|money }}</strong><br>
-       Исполнено платежей: {{ card.account.cleared_paid|money }}<br>
-       Предел сертификата: {{ (card.account.cleared_paid + card.account.reserved)|money }}<br>
-       {% if card.debt %}Задолженность перед оператором: <strong>{{ card.debt|money }}</strong><br>{% endif %}
-       Последняя синхронизация: {{ card.sync.last_synced_at|dt if card.sync else "—" }}</p>
-  </div>
-  <div class="card">
-    <form method="post" action="/admin/participants/{{ p.id }}/deposit">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <label>Зачислить на свободный счет, ₽ <input name="amount" inputmode="decimal" required></label>
-      <button type="submit">Зачислить</button>
-    </form>
-    {% if p.status.value == "pending" %}
-    <form method="post" action="/admin/participants/{{ p.id }}/registration-code" style="margin-top:12px">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <p class="muted">Код регистрации действует до {{ p.registration_code_expires|dt }}</p>
-      <button type="submit">Выдать новый код регистрации</button>
-    </form>
+{% if card.debt %}<p class="alert error">Задолженность перед оператором: {{ card.debt|rub }}</p>{% endif %}
+{% if status == "suspended" and p.status_reason %}<p class="alert warning">Причина приостановки: {{ p.status_reason }}</p>{% endif %}
+
+<div class="cards">
+  <dl class="facts">
+    {{ ui.fact("Код", p.id|short_code) }}
+    {{ ui.fact("Статус", STATUS_LABELS[status]) }}
+    {{ ui.fact("Свободно", account.balance|rub) }}
+    {{ ui.fact("Резерв", account.reserved|rub) }}
+  </dl>
+  <dl class="facts">
+    {% if status == "pending" %}
+    {{ ui.fact("Сертификат", "Не выдан") }}
+    {{ ui.fact("Код регистрации до", p.registration_code_expires|time) }}
+    {% else %}
+    {{ ui.fact("Сертификат", "№ %s"|format(card.certificates[0].serial) if card.certificates else "Не выдан") }}
+    {{ ui.fact("Действует до", card.certificates[0].valid_until|time if card.certificates else "—") }}
     {% endif %}
-    {% if p.status.value == "active" %}
-    <form method="post" action="/admin/participants/{{ p.id }}/suspend" style="margin-top:12px">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <label>Причина приостановки <input name="reason" placeholder="Например, заявление об утере устройства"></label>
-      <button type="submit">Приостановить</button>
-    </form>
-    {% elif p.status.value == "suspended" %}
-    <form method="post" action="/admin/participants/{{ p.id }}/resume" style="margin-top:12px">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      {% if card.violations %}<p class="error">У участника есть нарушения ({{ card.violations|length }}).</p>{% endif %}
-      <button type="submit">Снять приостановку</button>
-    </form>
-    {% endif %}
-  </div>
+    {{ ui.fact("Последняя синхронизация", card.sync.last_synced_at|time if card.sync else "—") }}
+    {{ ui.fact("Оплата", payment_state) }}
+  </dl>
+</div>
+
+<div class="actions stretch">
+  <a class="button primary" href="/admin/participants/{{ p.id }}/deposit">{{ ui.icon("plus") }}Зачислить</a>
+  {% if status == "pending" %}
+  <a class="button" href="/admin/participants/{{ p.id }}/registration-code">{{ ui.icon("qr") }}Новый код регистрации</a>
+  {% elif status == "active" %}
+  <a class="button danger" href="/admin/participants/{{ p.id }}/suspend">Приостановить</a>
+  {% else %}
+  <a class="button accent" href="/admin/participants/{{ p.id }}/resume">Возобновить</a>
+  {% endif %}
 </div>
 
 {% if card.violations %}
 <h2>Нарушения</h2>
+<div class="table-wrap">
 <table>
-  <tr><th>№</th><th>Тип</th><th class="num">Номер платежа</th><th>Выявлено</th></tr>
+  <thead><tr><th>Нарушение</th><th>Платёж</th><th>Выявлено</th><th></th></tr></thead>
+  <tbody>
   {% for v in card.violations %}
-  <tr><td><a href="/admin/violations#v{{ v.id }}">{{ v.id }}</a></td><td>{{ VIOLATION_LABELS[v.kind.value] }}</td>
-      <td class="num">{{ v.seq }}</td><td>{{ v.detected_at|dt }}</td></tr>
+  <tr data-href="/admin/violations#v{{ v.id }}">
+    <td><a href="/admin/violations#v{{ v.id }}">{{ VIOLATION_LABELS[v.kind.value] }}</a></td>
+    <td>№ {{ v.seq }}</td><td>{{ v.detected_at|time }}</td><td class="chevron">{{ ui.icon("next") }}</td>
+  </tr>
   {% endfor %}
+  </tbody>
 </table>
+</div>
 {% endif %}
 
-<h2>Транзакции</h2>
+<h2>Последние транзакции</h2>
+<div class="table-wrap">
 <table>
-  <tr><th>Направление</th><th>Контрагент</th><th class="num">Сумма</th><th class="num">seq</th><th class="num">Накоплено</th>
-      <th>Оформлена</th><th>Клиринг</th><th>tx_hash</th></tr>
-  {% for t in card.transactions %}
+  <thead><tr><th>Контрагент</th><th>Время</th><th>Сумма</th><th>Статус</th></tr></thead>
+  <tbody>
+  {% for t in card.transactions[:10] %}
   {% set outgoing = t.payer_id == p.id %}
   <tr>
-    <td>{{ "исходящая" if outgoing else "входящая" }}</td>
-    <td>{{ names.get(t.payee_id if outgoing else t.payer_id, "?") }}</td>
-    <td class="num">{{ t.amount|money }}</td>
-    <td class="num">{{ t.seq if outgoing else "" }}</td>
-    <td class="num">{{ t.cumulative|money if outgoing else "" }}</td>
-    <td>{{ t.created_at|dt }}</td>
-    <td>{% if t.cleared_run_id %}<a href="/admin/clearing/{{ t.cleared_run_id }}">сеанс {{ t.cleared_run_id }}</a>{% else %}<span class="muted">ожидает</span>{% endif %}</td>
-    <td class="mono">{{ t.tx_hash|short_hex }}</td>
+    <td>{{ ui.person(t.payee_id if outgoing else t.payer_id, names) }}<span class="sub muted">{{ "Оплата" if outgoing else "Поступление" }}</span></td>
+    <td>{{ t.created_at|time }} · № {{ t.seq }}</td>
+    <td class="amount{% if not outgoing %} positive{% endif %}">{{ (-t.amount if outgoing else t.amount)|rub_signed }}</td>
+    <td>{{ ui.tx_status(t) }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="8" class="muted">Транзакций нет</td></tr>
+  <tr><td colspan="4" class="empty">Транзакций пока нет</td></tr>
   {% endfor %}
+  </tbody>
 </table>
+</div>
 
-<h2>История движения средств</h2>
-<table>
-  <tr><th>Время</th><th>Операция</th><th class="num">Сумма</th><th class="num">Остаток после</th><th class="num">Резерв после</th><th>Основание</th></tr>
-  {% for e in card.ledger %}
-  <tr>
-    <td>{{ e.created_at|dt }}</td><td>{{ LEDGER_LABELS[e.kind.value] }}</td>
-    <td class="num">{{ e.amount|money }}</td><td class="num">{{ e.balance_after|money }}</td><td class="num">{{ e.reserved_after|money }}</td>
-    <td>{% if e.run_id %}<a href="/admin/clearing/{{ e.run_id }}">сеанс {{ e.run_id }}</a>{% elif e.admin_id %}администратор{% else %}клиент{% endif %}</td>
-  </tr>
-  {% else %}
-  <tr><td colspan="6" class="muted">Операций нет</td></tr>
-  {% endfor %}
-</table>
+<details class="details-first">
+  <summary>История счёта{{ ui.icon("next") }}</summary>
+  <div class="details-body">
+    <dl class="facts">
+      {{ ui.fact("Исполнено платежей", account.cleared_paid|rub) }}
+      {{ ui.fact("Задолженность", card.debt|rub) }}
+    </dl>
+    <div class="table-wrap">
+    <table class="compact">
+      <thead><tr><th>Операция</th><th>Время</th><th>Сумма</th><th>Свободно после</th><th>Резерв после</th><th>Основание</th></tr></thead>
+      <tbody>
+      {% for e in card.ledger %}
+      <tr>
+        <td>{{ LEDGER_LABELS[e.kind.value] }}</td><td>{{ e.created_at|time }}</td>
+        <td class="amount">{{ e.amount|rub }}</td><td class="amount">{{ e.balance_after|rub }}</td><td class="amount">{{ e.reserved_after|rub }}</td>
+        <td>{% if e.run_id %}<a href="/admin/clearing/{{ e.run_id }}">Сеанс № {{ e.run_id }}</a>{% elif e.admin_id %}Оператор{% else %}Участник{% endif %}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="empty">Операций пока нет</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</details>
 
-<h2>Сертификаты</h2>
-<table>
-  <tr><th class="num">serial</th><th class="num">Предел</th><th>Действует с</th><th>Действует до</th></tr>
-  {% for c in card.certificates %}
-  <tr><td class="num">{{ c.serial }}</td><td class="num">{{ c.spend_cap|money }}</td><td>{{ c.valid_from|dt }}</td><td>{{ c.valid_until|dt }}</td></tr>
-  {% else %}
-  <tr><td colspan="4" class="muted">Сертификатов нет</td></tr>
-  {% endfor %}
-</table>
+<details>
+  <summary>Сертификаты{{ ui.icon("next") }}</summary>
+  <div class="details-body">
+    <dl class="facts">
+      {{ ui.fact("Идентификатор участника", p.id) }}
+      {{ ui.fact("Предел для нового сертификата", (account.cleared_paid + account.reserved)|rub) }}
+    </dl>
+    <div class="table-wrap">
+    <table class="compact">
+      <thead><tr><th>Номер</th><th>Предел</th><th>Действует с</th><th>Действует до</th></tr></thead>
+      <tbody>
+      {% for c in card.certificates %}
+      <tr><td>№ {{ c.serial }}</td><td class="amount">{{ c.spend_cap|rub }}</td><td>{{ c.valid_from|time }}</td><td>{{ c.valid_until|time }}</td></tr>
+      {% else %}
+      <tr><td colspan="4" class="empty">Сертификатов пока нет</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</details>
+
+<details>
+  <summary>Подписанные записи{{ ui.icon("next") }}</summary>
+  <div class="details-body">
+    <div class="table-wrap">
+    <table class="compact">
+      <thead><tr><th>Платёж</th><th>Плательщик</th><th>Получатель</th><th>Сумма</th><th>Накоплено</th><th>Хеш записи</th></tr></thead>
+      <tbody>
+      {% for t in card.transactions %}
+      <tr>
+        <td>№ {{ t.seq }}</td><td>{{ ui.person(t.payer_id, names) }}</td><td>{{ ui.person(t.payee_id, names) }}</td>
+        <td class="amount">{{ t.amount|rub }}</td><td class="amount">{{ t.cumulative|rub }}</td>
+        <td class="mono" title="{{ t.tx_hash.hex() }}">{{ t.tx_hash|short_hash }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="empty">Записей пока нет</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</details>
 {% endblock %}

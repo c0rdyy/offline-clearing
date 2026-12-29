@@ -97,18 +97,18 @@ class AccountRow:
     debt: int
 
 
-def parse_money(text: str) -> int:
-    text = html.unescape(text).strip()
-    if text in ("—", ""):
-        return 0
-    sign = -1 if text.startswith("−") else 1
-    digits = re.sub(r"[^\d,]", "", text)
-    rub, _, kop = digits.partition(",")
-    return sign * (int(rub or 0) * 100 + int((kop or "0").ljust(2, "0")[:2]))
+STATUS_NAMES = {"pending": "ожидает регистрации", "active": "активен", "suspended": "приостановлен"}
 
 
-def _cells(row_html: str) -> list[str]:
-    return [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row_html, re.S)]
+def parse_accounts(page: str) -> dict[uuid.UUID, AccountRow]:
+    """Счета со страницы «Участники»: точные значения лежат в атрибутах data-* строк таблицы."""
+    rows = {}
+    for tag in re.findall(r"<tr[^>]*data-participant=[^>]*>", page):
+        data = {k: html.unescape(v) for k, v in re.findall(r'data-([a-z-]+)="([^"]*)"', tag)}
+        pid = uuid.UUID(data["participant"])
+        rows[pid] = AccountRow(pid, data["name"], STATUS_NAMES[data["status"]], int(data["balance"]),
+                               int(data["reserved"]), int(data["cleared-paid"]), int(data["debt"]))
+    return rows
 
 
 class Admin:
@@ -133,17 +133,7 @@ class Admin:
         return uuid.UUID(pid), code
 
     def accounts(self) -> dict[uuid.UUID, AccountRow]:
-        page = self.http.get("/admin/participants").text
-        rows = {}
-        for row in re.findall(r"<tr>(.*?)</tr>", page, re.S):
-            m = re.search(r'href="/admin/participants/([0-9a-f-]{36})"', row)
-            if not m:
-                continue
-            c = _cells(row)
-            pid = uuid.UUID(m.group(1))
-            rows[pid] = AccountRow(pid, html.unescape(c[0]), c[2], parse_money(c[3]), parse_money(c[4]),
-                                   parse_money(c[5]), parse_money(c[6]))
-        return rows
+        return parse_accounts(self.http.get("/admin/participants").text)
 
     def run_clearing(self) -> tuple[int, str]:
         resp = self.http.post_form("/admin/clearing", {"csrf_token": self.csrf})

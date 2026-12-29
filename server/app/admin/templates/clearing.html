@@ -1,32 +1,42 @@
 {% extends "base.html" %}
+{% set section = "clearing" %}
 {% block title %}Клиринг{% endblock %}
+{% block head_action %}<a class="button primary" href="/admin/clearing/new">{{ ui.icon("plus") }}Новый сеанс</a>{% endblock %}
 {% block content %}
-<h1>Клиринг</h1>
-<div class="card narrow">
-  <p>Ожидают исполнения: <strong>{{ pending.tx_count }}</strong> транзакций на {{ pending.amount|money }}</p>
-  <form method="post" action="/admin/clearing">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit">Запустить сеанс клиринга</button>
-  </form>
+{% if failure %}
+<p class="alert error">Последняя неудача: {{ failure.created_at|time }}, слот {{ failure.details.slot|time }},
+  попытка {{ failure.details.attempt }} из 3: {{ failure.details.error }}</p>
+{% endif %}
+<div class="cards">
+  <dl class="facts">
+    {{ ui.fact("В очереди", pending.tx_count|plural("операция", "операции", "операций")) }}
+    {{ ui.fact("Общий объём", pending.amount|rub) }}
+  </dl>
+  <dl class="facts">
+    <div><dt>Расписание</dt><dd><a href="/admin/settings#schedule">{{ schedule.human|capfirst }}</a></dd></div>
+    {{ ui.fact("Следующий запуск", next_at|time if next_at else "Только вручную") }}
+  </dl>
 </div>
-<div class="card narrow">
-  <p>Расписание: <strong>{{ schedule.human }}</strong> (<a href="/admin/settings#schedule">изменить</a>)</p>
-  {% if next_at %}<p>Следующий запуск: <strong>{{ next_at|node_dt(tz) }}</strong> ({{ tz }})</p>{% endif %}
-  {% if failure %}
-  <p class="error">Последняя неудача: {{ failure.created_at|node_dt(tz) }}, слот {{ failure.details.slot|node_dt(tz) }},
-     попытка {{ failure.details.attempt }} из 3: {{ failure.details.error }}</p>
-  {% endif %}
-</div>
-<h2>Сеансы</h2>
+
+<h2>Последние сеансы</h2>
+<div class="table-wrap">
 <table>
-  <tr><th>№</th><th>Начат</th><th>Завершен</th><th class="num">Транзакций</th><th class="num">Оборот</th><th>Источник</th><th>Статус</th></tr>
+  <thead><tr><th>Сеанс</th><th>Завершён</th><th>Источник</th><th>Операции</th><th>Сумма</th><th>Статус</th><th></th></tr></thead>
+  <tbody>
   {% for run in runs %}
-  <tr><td><a href="/admin/clearing/{{ run.id }}">{{ run.id }}</a></td><td>{{ run.started_at|dt }}</td><td>{{ run.finished_at|dt }}</td>
-      <td class="num">{{ run.tx_count }}</td><td class="num">{{ run.total_amount|money }}</td>
-      <td>{% if run.trigger.value == "scheduled" %}по расписанию, слот {{ run.scheduled_for|node_dt(tz) }}{% else %}вручную{% endif %}</td>
-      <td>{{ "исполнен" if run.status == "finished" else run.status }}</td></tr>
+  <tr data-href="/admin/clearing/{{ run.id }}">
+    <td><a href="/admin/clearing/{{ run.id }}">№ {{ run.id }}</a></td>
+    <td>{{ run.finished_at|time }}</td>
+    <td>{% if run.trigger.value == "scheduled" %}По расписанию<span class="sub muted">слот {{ run.scheduled_for|time }}</span>{% else %}Вручную{% endif %}</td>
+    <td>{{ run.tx_count }}</td>
+    <td class="amount">{{ run.total_amount|rub }}</td>
+    <td class="status-{{ run.status }}">{{ RUN_STATUS_LABELS.get(run.status, run.status) }}</td>
+    <td class="chevron">{{ ui.icon("next") }}</td>
+  </tr>
   {% else %}
-  <tr><td colspan="7" class="muted">Сеансов еще не было</td></tr>
+  <tr><td colspan="7" class="empty">Сеансов ещё не было</td></tr>
   {% endfor %}
+  </tbody>
 </table>
+</div>
 {% endblock %}

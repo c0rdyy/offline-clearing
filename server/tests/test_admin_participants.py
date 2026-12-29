@@ -43,10 +43,10 @@ def test_list_and_card(admin_client, db):
     create(admin_client, name="Борис", deposit="100")
     participant = db.scalar(select(Participant))
     listing = admin_client.get("/admin/participants")
-    assert "Борис" in listing.text and "ожидает регистрации" in listing.text
+    assert "Борис" in listing.text and "Ожидает регистрации" in listing.text
     card = admin_client.get(f"/admin/participants/{participant.id}")
     assert card.status_code == 200
-    assert "100,00" in card.text and "зачисление" in card.text
+    assert "100\u00a0₽" in card.text and "Зачисление" in card.text
 
 
 def test_deposit(admin_client, db):
@@ -100,5 +100,6 @@ def test_actions_require_csrf(admin_client, db):
 
 def test_audit_page(admin_client):
     create(admin_client)
-    page = admin_client.get("/admin/audit")
-    assert "participant_created" in page.text and "login" in page.text
+    page = admin_client.get("/admin/audit").text
+    assert "Создание участника" in page and "Начальный остаток 1\u202f500,50\u00a0₽" in page
+    assert 'data-action="login"' in page and ">Алиса</a>" in page

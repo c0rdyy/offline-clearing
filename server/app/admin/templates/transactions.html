@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% set section = "transactions" %}
+{% block title %}Транзакции{% endblock %}
+{% block content %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Время</th><th>Плательщик</th><th>Получатель</th><th>Сумма</th><th>Статус</th></tr></thead>
+  <tbody>
+  {% for t in transactions %}
+  <tr>
+    <td>{{ t.created_at|time }}</td>
+    <td>{{ ui.person(t.payer_id, names) }}</td>
+    <td>{{ ui.person(t.payee_id, names) }}</td>
+    <td class="amount">{{ t.amount|rub }}</td>
+    <td>{{ ui.tx_status(t) }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="empty">Транзакций пока нет. Они появятся после синхронизации участников.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if transactions|length == limit %}<p class="muted sub">Показаны последние {{ limit }} транзакций.</p>{% endif %}
+{% endblock %}

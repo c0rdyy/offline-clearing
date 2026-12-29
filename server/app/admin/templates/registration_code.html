@@ -1,11 +1,17 @@
 {% extends "base.html" %}
+{% set section = "participants" %}
 {% block title %}Код регистрации{% endblock %}
 {% block content %}
-<h1>Код регистрации: {{ participant.name }}</h1>
-<div class="card narrow">
-  <p class="code">{{ code }}</p>
-  <p>Действует до {{ expires|dt }}. Передайте код участнику: он вводит его в приложении при регистрации.</p>
-  <p class="muted">Код показывается один раз, в базе хранится только его хеш.</p>
-  <p><a href="/admin/participants/{{ participant.id }}">К карточке участника</a></p>
+<div class="form-layout">
+  <div>
+    <div class="field"><span>Участник</span><div class="value">{{ participant.name }}</div></div>
+    <div class="field"><span>Одноразовый код</span><div class="value"><p class="code">{{ code }}</p></div></div>
+    <div class="field"><span>Действует до</span><div class="value">{{ expires|time }}</div></div>
+    <div class="actions"><a class="button primary" href="/admin/participants/{{ participant.id }}">Закрыть</a></div>
+  </div>
+  {% call ui.note() %}
+  <p>Передайте код лично участнику. Он вводит его в приложении при регистрации.</p>
+  <p>После закрытия код больше не виден: узел хранит только его хеш.</p>
+  {% endcall %}
 </div>
 {% endblock %}

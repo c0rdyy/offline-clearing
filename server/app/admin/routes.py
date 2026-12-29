@@ -1,20 +1,22 @@
-"""Веб-интерфейс администратора: /admin (docs/07_Архитектура.md, раздел 5)."""
+"""Маршруты панели оператора (/admin)."""
 
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from .. import clock
+from ..db.models import ParticipantStatus
 from ..db.session import get_db
 from ..services import admins, clearing, node_settings, participants, queries
 from ..services.errors import ServiceError
 from . import security
 from .security import AdminSession, check_csrf, current_session
-from .views import AmountError, parse_rubles, render
+from .views import AmountError, audit_row, parse_rubles, payment_state, render
 
 router = APIRouter(prefix="/admin")
 
@@ -102,10 +104,16 @@ def create_participant(
         created = participants.create_participant(db, session.admin.id, name, amount)
     except (ServiceError, AmountError) as exc:
         db.rollback()
-        return render(request, "participants.html", session, status_code=400, rows=queries.participants(db),
+        return render(request, "participant_new.html", session, status_code=400,
                       error=getattr(exc, "message", str(exc)), form_name=name, form_deposit=initial_deposit)
     return render(request, "registration_code.html", session, participant=created.participant,
                   code=created.registration_code, expires=created.participant.registration_code_expires)
+
+
+# Объявлен раньше /participants/{participant_id}, иначе «new» разбиралось бы как идентификатор.
+@router.get("/participants/new")
+def new_participant_page(request: Request, session: AdminSession = Depends(current_session)):
+    return render(request, "participant_new.html", session)
 
 
 @router.get("/participants/{participant_id}")
@@ -117,9 +125,17 @@ def participant_page(
 
 
 _NOTICES = {
-    "deposit": "Сумма зачислена на счет",
+    "deposit": "Сумма зачислена на счёт",
     "suspended": "Участник приостановлен",
     "resumed": "Приостановка снята",
+}
+
+# Действия, для которых есть страница подтверждения, и статусы участника, в которых они возможны.
+_ACTIONS = {
+    "deposit": set(ParticipantStatus),
+    "registration-code": {ParticipantStatus.pending},
+    "suspend": {ParticipantStatus.active},
+    "resume": {ParticipantStatus.suspended},
 }
 
 
@@ -129,7 +145,25 @@ def _participant_page(request, session, db, participant_id, status_code=200, **e
     except ServiceError as exc:
         return render(request, "message.html", session, status_code=exc.status_code, error=exc.message)
     return render(request, "participant.html", session, status_code=status_code, card=card,
-                  names=queries.participant_names(db), **extra)
+                  names=queries.participant_names(db), payment_state=payment_state(card), **extra)
+
+
+@router.get("/participants/{participant_id}/{action}")
+def participant_action_page(
+    request: Request, participant_id: uuid.UUID, action: Literal["deposit", "registration-code", "suspend", "resume"],
+    session: AdminSession = Depends(current_session), db: Session = Depends(get_db),
+):
+    return _participant_action_page(request, session, db, participant_id, action)
+
+
+def _participant_action_page(request, session, db, participant_id, action, status_code=200, **extra):
+    try:
+        card = queries.participant_card(db, participant_id)
+    except ServiceError as exc:
+        return render(request, "message.html", session, status_code=exc.status_code, error=exc.message)
+    if card.participant.status not in _ACTIONS[action]:
+        return redirect(f"/admin/participants/{participant_id}")
+    return render(request, "participant_action.html", session, status_code=status_code, card=card, action=action, **extra)
 
 
 @router.post("/participants/{participant_id}/deposit")
@@ -142,7 +176,8 @@ def deposit(
         participants.deposit(db, session.admin.id, participant_id, parse_rubles(amount))
     except (ServiceError, AmountError) as exc:
         db.rollback()
-        return _participant_page(request, session, db, participant_id, status_code=400, error=getattr(exc, "message", str(exc)))
+        return _participant_action_page(request, session, db, participant_id, "deposit", status_code=400,
+                                        error=getattr(exc, "message", str(exc)), form_amount=amount)
     return redirect(f"/admin/participants/{participant_id}?notice=deposit")
 
 
@@ -190,6 +225,14 @@ def resume(
     return redirect(f"/admin/participants/{participant_id}?notice=resumed")
 
 
+# --- Транзакции --------------------------------------------------------------
+
+@router.get("/transactions")
+def transactions_page(request: Request, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
+    return render(request, "transactions.html", session, transactions=queries.transactions(db),
+                  names=queries.participant_names(db), limit=queries.TRANSACTIONS_LIMIT)
+
+
 # --- Настройки -----------------------------------------------------------------
 
 def _settings_page(request, session, db, *, status_code=200, error=None, notice=None, days=None, form=None):
@@ -199,12 +242,12 @@ def _settings_page(request, session, db, *, status_code=200, error=None, notice=
                 "times": ", ".join(t.strftime("%H:%M") for t in schedule.times) or "03:00"}
     return render(request, "settings.html", session, status_code=status_code, error=error, notice=notice,
                   days=node_settings.cert_validity_days(db) if days is None else days,
-                  schedule=schedule, form=form, tz=request.app.state.settings.node_tz)
+                  schedule=schedule, form=form)
 
 
 @router.get("/settings")
 def settings_page(request: Request, saved: int = 0, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
-    return _settings_page(request, session, db, notice="Настройка сохранена" if saved else None)
+    return _settings_page(request, session, db, notice="Настройки сохранены" if saved else None)
 
 
 def schedule_text(mode: str, interval: str, times: str) -> str:
@@ -249,11 +292,12 @@ def save_settings(
     return redirect("/admin/settings?saved=1")
 
 
-# --- Журнал действий -------------------------------------------------------
+# --- Аудит -------------------------------------------------------
 
 @router.get("/audit")
 def audit_page(request: Request, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
-    return render(request, "audit.html", session, entries=queries.audit_log(db))
+    entries = [audit_row(entry, login) for entry, login in queries.audit_log(db)]
+    return render(request, "audit.html", session, entries=entries, names=queries.participant_names(db))
 
 
 # --- Нарушения ---------------------------------------------------------------
@@ -269,7 +313,7 @@ def _clearing_page(request, session, db, *, status_code=200, error=None):
     tz = request.app.state.settings.node_tz
     return render(request, "clearing.html", session, status_code=status_code, error=error,
                   runs=queries.clearing_runs(db), pending=queries.pending_clearing(db),
-                  schedule=node_settings.clearing_schedule(db), tz=tz,
+                  schedule=node_settings.clearing_schedule(db),
                   next_at=node_settings.next_clearing_at(db, tz, clock.now_dt()),
                   failure=queries.last_clearing_failure(db))
 
@@ -291,6 +335,11 @@ def start_clearing(
         db.rollback()
         return _clearing_page(request, session, db, status_code=exc.status_code, error=exc.message)
     return redirect(f"/admin/clearing/{run.id}")
+
+
+@router.get("/clearing/new")
+def new_clearing_page(request: Request, session: AdminSession = Depends(current_session), db: Session = Depends(get_db)):
+    return render(request, "clearing_new.html", session, pending=queries.pending_clearing(db))
 
 
 @router.get("/clearing/{run_id}")
