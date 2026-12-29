@@ -1,4 +1,4 @@
-"""Проверки получателя и узла (docs/02_Протокол.md, пп. 4.2, 4.3 и раздел 5)."""
+"""Проверки платежей получателем и узлом (docs/02_Протокол.md, пп. 4.2, 4.3 и раздел 5)."""
 
 from __future__ import annotations
 
@@ -19,11 +19,14 @@ from .formats import (
     entry_hash,
 )
 
-CLOCK_SKEW = 10 * 60  # допустимое расхождение часов устройств, секунды
+CLOCK_SKEW = 10 * 60  # допустимое расхождение часов двух устройств, в секундах
 
 
 class Rejected(Exception):
-    """Транзакция отклонена. code — машинный код, message — текст для пользователя."""
+    """Запись не прошла проверку.
+
+    check хранит номер проверки, code предназначен для программы, message для пользователя.
+    """
 
     def __init__(self, check: int, code: str, message: str):
         super().__init__(f"[{check}] {code}: {message}")
@@ -33,18 +36,18 @@ class Rejected(Exception):
 
 
 # =========================================================================
-# Получатель (п. 4.2)
+# Проверки получателя
 # =========================================================================
 
 @dataclass
 class ReceiverJournal:
-    """То, что получателю нужно знать из своего журнала для проверок 8 и 9."""
+    """Сведения из журнала получателя, нужные для проверки повтора и порядка платежей."""
 
     tx_ids: set[uuid.UUID] = field(default_factory=set)
     last_by_payer: dict[uuid.UUID, Transaction] = field(default_factory=dict)
 
     def record(self, tx: Transaction) -> None:
-        """Учесть принятую транзакцию. Вызывается после записи в журнал."""
+        """Добавляет принятый платеж. Вызывается после записи в журнал."""
         self.tx_ids.add(tx.tx_id)
         last = self.last_by_payer.get(tx.payer_id)
         if last is None or tx.seq > last.seq:
@@ -59,12 +62,11 @@ def verify_incoming(
     now: int,
     journal: ReceiverJournal,
 ) -> TransactionCode:
-    """Выполнить 9 проверок получателя без сети.
+    """Выполняет девять проверок получателя. Сеть не нужна.
 
-    payload — текст QR-кода (Base64URL), его двоичное содержимое или уже
-    разобранный код. Возвращает разобранный код при успехе, иначе Rejected.
-    Получатель записывает транзакцию в журнал и вызывает journal.record(tx)
-    до сообщения «Платеж принят».
+    payload может быть текстом QR-кода, его двоичным содержимым или уже разобранным кодом.
+    Возвращает разобранный код или выбрасывает Rejected. Сообщать о приеме платежа можно только
+    после того, как он записан в журнал.
     """
     # 1. Формат и версия.
     try:
@@ -87,7 +89,7 @@ def verify_incoming(
     if cert.participant_id != tx.payer_id or cert.serial != tx.cert_serial:
         raise Rejected(3, "certificate_mismatch", "Сертификат не относится к этому платежу")
 
-    # 4. Текущее время и created_at в сроке действия с учетом допуска.
+    # 4. Сертификат действует и сейчас, и на момент создания платежа, с учетом допуска.
     _check_validity(cert, tx, now)
 
     # 5. Подпись плательщика.
@@ -98,7 +100,7 @@ def verify_incoming(
     if tx.payee_id != own_id:
         raise Rejected(6, "wrong_payee", "Платеж адресован другому получателю")
 
-    # 7. amount > 0, amount ≤ cumulative ≤ spend_cap.
+    # 7. Сумма положительна, а накопленная сумма не превышает предел сертификата.
     if tx.amount <= 0 or tx.amount > tx.cumulative:
         raise Rejected(7, "invalid_amount", "Неверная сумма платежа")
     if tx.cumulative > cert.spend_cap:
@@ -108,8 +110,8 @@ def verify_incoming(
     if tx.tx_id in journal.tx_ids:
         raise Rejected(8, "duplicate", "Этот платеж уже принят")
 
-    # 9. Порядок номеров от этого плательщика.
-    #    Без предыдущих платежей номер и накопленная сумма должны быть правдоподобны.
+    # 9. Порядок номеров от этого плательщика. Если это первый его платеж у получателя,
+    #    номер и накопленная сумма должны быть правдоподобны.
     last = journal.last_by_payer.get(tx.payer_id)
     if last is None:
         if not plausible_start(tx):
@@ -133,7 +135,7 @@ def _check_validity(cert: Certificate, tx: Transaction, now: int) -> None:
 
 
 def continues(prev: Transaction, nxt: Transaction) -> bool:
-    """nxt точно продолжает prev в цепочке плательщика."""
+    """Проверяет, что nxt идет в цепочке плательщика сразу после prev."""
     return (
         nxt.payer_id == prev.payer_id
         and nxt.seq == prev.seq + 1
@@ -143,10 +145,10 @@ def continues(prev: Transaction, nxt: Transaction) -> bool:
 
 
 def plausible_start(tx: Transaction) -> bool:
-    """tx может быть самым ранним известным платежом плательщика.
+    """Проверяет, что платеж может быть самым ранним из известных у плательщика.
 
-    seq = 1 — первый платеж: prev_hash нулевой, cumulative = amount.
-    seq > 1 — до него было seq − 1 платежей не меньше 1 копейки каждый.
+    У первого платежа prev_hash нулевой, а накопленная сумма равна сумме платежа. Если номер
+    больше 1, до него было seq − 1 платежей не меньше 1 копейки каждый.
     """
     if tx.seq == 1:
         return tx.prev_hash == ZERO_HASH and tx.cumulative == tx.amount
@@ -154,13 +156,12 @@ def plausible_start(tx: Transaction) -> bool:
 
 
 def may_follow(prev: Transaction, nxt: Transaction) -> bool:
-    """nxt может идти после prev в цепочке плательщика (nxt.seq > prev.seq).
+    """Проверяет, что nxt может стоять в цепочке плательщика после prev.
 
-    Соседние номера должны точно продолжать друг друга (continues). Через
-    пропуск prev_hash проверить нельзя, но накопленная сумма обязана вырасти
-    хотя бы на amount и на 1 копейку за каждый пропущенный платеж:
-    cumulative_b ≥ cumulative_a + amount_b + (b − a − 1).
-    Иначе плательщик мог бы пропустить номер и не учесть уже сделанные платежи.
+    Соседние номера должны точно продолжать друг друга. Если номера пропущены, prev_hash
+    проверить нельзя, но накопленная сумма обязана вырасти хотя бы на сумму платежа и на
+    1 копейку за каждый пропуск. Иначе плательщик мог бы пропустить номер и не учесть уже
+    сделанные платежи.
     """
     if nxt.payer_id != prev.payer_id or nxt.seq <= prev.seq:
         return False
@@ -171,14 +172,13 @@ def may_follow(prev: Transaction, nxt: Transaction) -> bool:
 
 
 # =========================================================================
-# Узел (п. 4.3)
+# Проверки узла
 # =========================================================================
 
 def check_record(tx_raw: bytes, cert: Certificate, node_public_key: bytes) -> Transaction:
-    """Проверить одну присланную запись: формат, сертификат, подпись, срок.
+    """Проверяет одну запись из присланного журнала и возвращает транзакцию.
 
-    Запись, не прошедшая проверку, отклоняется без обвинения плательщика:
-    подделать ее мог отправитель журнала.
+    Непринятая запись не считается нарушением плательщика: подделать ее мог отправитель журнала.
     """
     try:
         tx = Transaction.from_bytes(tx_raw)
@@ -198,12 +198,11 @@ def check_record(tx_raw: bytes, cert: Certificate, node_public_key: bytes) -> Tr
 
 
 def deduplicate(transactions: Iterable[Transaction]) -> list[Transaction]:
-    """Исключить дубликаты, сохранив порядок первого появления.
+    """Убирает повторы, сохраняя порядок первого появления.
 
-    Дубликат — запись с тем же телом (без подписи): повторно подписанное
-    тело — та же транзакция, и в клиринг она идет один раз. Исключать
-    дубликаты по tx_id нельзя: нарушитель может дать один tx_id двум разным
-    платежам, и тогда один из них пропал бы вместе с доказательством.
+    Повтором считается запись с тем же телом, даже если подпись другая: это одна и та же
+    транзакция. Сравнивать по tx_id нельзя. Нарушитель может дать один tx_id двум разным платежам,
+    и тогда один из них пропал бы вместе с доказательством.
     """
     seen: dict[bytes, Transaction] = {}
     for tx in transactions:
@@ -219,23 +218,24 @@ TX_ID_REUSE = "tx_id_reuse"
 
 @dataclass(frozen=True)
 class Violation:
-    kind: str  # double_spend, chain_break, cap_exceeded, tx_id_reuse
+    """Нарушение плательщика и подписанные им транзакции, которые это доказывают."""
+
+    kind: str  # одна из констант выше
     payer_id: uuid.UUID
     seq: int
-    evidence: tuple[Transaction, ...]  # подписанные транзакции — доказательство
+    evidence: tuple[Transaction, ...]
 
 
 def detect_violations(
     transactions: Iterable[Transaction],
     certificates: Mapping[int, Certificate],
 ) -> list[Violation]:
-    """Найти нарушения среди уже проверенных транзакций (check_record).
+    """Находит нарушения среди транзакций, которые уже прошли check_record.
 
-    transactions — все известные узлу транзакции, от любых отправителей;
-    certificates — сертификаты по номеру, для каждой транзакции обязателен.
-    Пропуск номера сам по себе нарушением не считается: недостающие записи
-    могут прийти позже. Но накопленная сумма через пропуск обязана вырасти
-    (may_follow), иначе это разрыв цепочки.
+    transactions содержит все известные узлу транзакции от любых отправителей, certificates
+    содержит сертификаты этих транзакций по номеру. Пропуск номера нарушением не считается:
+    недостающая запись может прийти позже. Но если накопленная сумма через пропуск не выросла
+    на нужную величину, это разрыв цепочки.
     """
     unique = deduplicate(transactions)
     by_seq: dict[tuple[uuid.UUID, int], list[Transaction]] = defaultdict(list)
@@ -280,10 +280,12 @@ def detect_violations(
 
 
 # =========================================================================
-# Цепочка записей журнала (раздел 5)
+# Цепочка записей журнала
 # =========================================================================
 
 class JournalChainError(Exception):
+    """Цепочка журнала нарушена на записи index."""
+
     def __init__(self, index: int, message: str):
         super().__init__(f"запись {index}: {message}")
         self.index = index
@@ -296,11 +298,10 @@ def verify_journal_chain(
     prev_entry_hash: bytes = ZERO_HASH,
     first_index: int = 0,
 ) -> bytes:
-    """Проверить, что записи продолжают цепочку entry_hash без пропусков.
+    """Проверяет, что записи продолжают цепочку журнала без пропусков.
 
-    prev_entry_hash и first_index берутся из sync_state узла (последняя
-    подтвержденная запись), для первой синхронизации — нули. Возвращает
-    entry_hash последней записи.
+    prev_entry_hash и first_index описывают место, с которого начинается проверка: хеш последней
+    подтвержденной узлом записи и номер следующей. Возвращает хеш последней записи.
     """
     expected_index = first_index
     current = prev_entry_hash

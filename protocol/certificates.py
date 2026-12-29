@@ -1,4 +1,4 @@
-"""Выпуск сертификата участника узлом (docs/02_Протокол.md, разделы 2.1 и 3)."""
+"""Выпуск и проверка сертификатов участников (docs/02_Протокол.md, разделы 2.1 и 3)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,10 @@ DAY = 24 * 60 * 60
 
 
 def compute_spend_cap(cleared_paid: int, reserved: int) -> int:
-    """spend_cap = сумма платежей, уже исполненных клирингом + текущий резерв."""
+    """Вычисляет предел трат для сертификата.
+
+    Предел равен сумме уже исполненных платежей участника и его текущего резерва.
+    """
     if cleared_paid < 0 or reserved < 0:
         raise ValueError("суммы не могут быть отрицательными")
     return cleared_paid + reserved
@@ -32,8 +35,8 @@ def issue_certificate(
     valid_until: int | None = None,
     deterministic: bool = False,
 ) -> Certificate:
-    """Сформировать и подписать ключом узла сертификат участника."""
-    crypto.load_public_key(public_key)  # ключ участника должен быть точкой на P-256
+    """Выпускает сертификат участника и подписывает его ключом узла."""
+    crypto.load_public_key(public_key)  # проверяем, что это ключ на кривой P-256
     if valid_until is None:
         if validity_days <= 0:
             raise ValueError("срок действия должен быть положительным")
@@ -48,11 +51,12 @@ def issue_certificate(
         valid_from=valid_from,
         valid_until=valid_until,
     )
-    body = cert.body()  # проверка диапазонов полей
+    body = cert.body()  # заодно проверяет значения полей
     return cert.with_signature(crypto.sign(node_key, body, deterministic=deterministic))
 
 
 def certificate_signature_valid(cert: Certificate, node_public_key: bytes) -> bool:
+    """Проверяет подпись узла на сертификате."""
     try:
         body = cert.body()
     except FormatError:
