@@ -1,24 +1,20 @@
-// Экран «Синхронизация» (docs/05_Клиент.md, раздел 2; US-6; этап C10). Новый дизайн —
-// docs/12, шаг 8, кадры «Журнал и расчёт · sync, sending, fail, receipt, suspended,
-// past, report»: очередь записей, передача журнала, «Узел недоступен», «Журнал принят»
-// с квитанцией и новым сертификатом, «Оплата недоступна» при приостановке и экран
-// «Итоги клиринга». Обычно журнал уходит сам (В7, этап E8), здесь — ручная
-// синхронизация и подробности. Запросы подписывает ключ синхронизации без
-// подтверждения (этап E6); если его нет, ключ платежей: одно подтверждение
-// Face ID / Touch ID на каждый пакет до 500 записей.
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
+/// Синхронизация вручную: очередь записей, отправка журнала и ее результат.
+///
+/// Обычно журнал отправляется сам. Если ключа синхронизации нет, каждый запрос подписывает
+/// ключ платежей с подтверждением Face ID или Touch ID.
 struct SyncView: View {
     let profile: ParticipantProfile
-    /// Кнопка «назад» в шапке. На Mac синхронизация открывается и из боковой панели:
-    /// там это раздел, и возвращаться некуда.
+    /// Показывать ли кнопку «Назад». В боковой панели Mac это корневой экран раздела.
     var showsBack = true
-    /// Новый сертификат сохранен в профиле: главный экран берет обновленный профиль.
+    /// Вызывается, когда в профиле сохранен новый сертификат.
     var onProfileUpdated: (ParticipantProfile) -> Void
 
+    /// Состояние синхронизации на экране.
     private enum Phase: Equatable {
         case idle
         case failed(String)
@@ -222,7 +218,7 @@ struct SyncView: View {
             outcome = result
             phase = .done
             if let updated = AppProfile.load() { onProfileUpdated(updated) }
-            // Оператор приостановил оплату: сертификат не выдан (кадр «suspended»).
+            // Оператор приостановил оплату, поэтому новый сертификат не выдан.
             if result.suspendedMessage != nil { showSuspended = true }
         case let .networkError(message, _)?:
             phase = .failed(message)
@@ -230,7 +226,7 @@ struct SyncView: View {
             phase = .attention(message)
             if let updated = AppProfile.load() { onProfileUpdated(updated) }
         case .queued?:
-            // Автосинхронизация уже идет; ручная пройдет сразу после нее.
+            // Автоматическая синхронизация уже идет, ручная начнется сразу после нее.
             phase = .idle
         case .skipped?, nil:
             phase = .attention("Устройство не зарегистрировано")
@@ -248,12 +244,11 @@ struct SyncView: View {
 
 // MARK: - Итоги клиринга
 
-/// «Итоги клиринга» (кадры «past», «report»): синяя карточка сеанса с итогом,
-/// позиция (заплачено, получено, итог), состояние счета после расчета и переводы.
+/// Итоги клиринга для участника: позиция, состояние счета после расчета и переводы.
 struct ClearingReportView: View {
     let report: ClearingReport
     let ownId: UUID
-    /// Сколько записей журнала стали исполненными; nil — неизвестно (старый отчет).
+    /// Сколько записей журнала исполнено. Для старых отчетов число неизвестно.
     var clearedCount: Int?
 
     @Environment(\.dismiss) private var dismiss
@@ -335,8 +330,7 @@ struct ClearingReportView: View {
 
 // MARK: - Оплата приостановлена
 
-/// «Оплата недоступна» (кадр «suspended»): оператор приостановил оплату, сертификат
-/// не выдан, но журнал на сервер передавать можно.
+/// Сообщение о том, что оператор приостановил оплату. Передавать журнал при этом можно.
 struct SuspendedView: View {
     let message: String?
     var onBack: () -> Void

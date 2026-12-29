@@ -3,7 +3,7 @@ import XCTest
 @testable import ClearingProtocol
 @testable import ClientJournal
 
-/// Платеж плательщика (Payer) принимается получателем (Receiver) без сети.
+/// Прием платежа, созданного классом `Payer`.
 final class ReceiverTests: XCTestCase {
     private let now: Int64 = 1_760_000_000
     private let node = SoftwareSigner()
@@ -50,7 +50,7 @@ final class ReceiverTests: XCTestCase {
     func testRepeatIsRejected() throws {
         let payment = try pay(1_000)
         _ = try receiver().accept(qr: payment.qr, now: now)
-        // Тот же код второй раз, в том числе после «перезапуска» (новый Receiver).
+        // Повтор отклоняется и после перезапуска, то есть с новым Receiver.
         XCTAssertThrowsError(try receiver().accept(qr: payment.qr, now: now + 5)) {
             XCTAssertEqual(($0 as? Rejected)?.code, .duplicate)
             XCTAssertEqual(($0 as? Rejected)?.message, "Этот платеж уже принят")
@@ -64,7 +64,7 @@ final class ReceiverTests: XCTestCase {
         _ = try receiver().accept(qr: first.qr, now: now)
         _ = try receiver().accept(qr: second.qr, now: now)
         XCTAssertEqual(try receiver().receivedTotal(), 3_000)
-        // Старый платеж после нового: нарушен порядок.
+        // Более старый платеж после нового нарушает порядок.
         let third = try pay(500)
         receiverJournal = Journal(storage: InMemoryJournalStorage())
         _ = try receiver().accept(qr: third.qr, now: now)
@@ -75,11 +75,11 @@ final class ReceiverTests: XCTestCase {
 
     func testRejectionsWithReasons() throws {
         let payment = try pay(1_000)
-        // Другой узел выдал сертификат.
+        // Сертификат выдан другим узлом.
         XCTAssertThrowsError(try receiver(nodeKey: SoftwareSigner().publicKey).accept(qr: payment.qr, now: now)) {
             XCTAssertEqual(($0 as? Rejected)?.message, "Сертификат плательщика выдан не этим узлом")
         }
-        // Платеж другому получателю.
+        // Платеж адресован другому получателю.
         let other = Receiver(journal: receiverJournal, ownId: UUID(), nodePublicKey: node.publicKey)
         XCTAssertThrowsError(try other.accept(qr: payment.qr, now: now)) {
             XCTAssertEqual(($0 as? Rejected)?.code, .wrongPayee)
@@ -88,7 +88,7 @@ final class ReceiverTests: XCTestCase {
         XCTAssertThrowsError(try receiver().accept(qr: payment.qr, now: now + 86_400 + 3_600)) {
             XCTAssertEqual(($0 as? Rejected)?.code, .certificateExpired)
         }
-        // Испорченный код.
+        // Поврежденный код.
         XCTAssertThrowsError(try receiver().accept(qr: "AgAA", now: now)) {
             XCTAssertEqual(($0 as? Rejected)?.check, 1)
         }

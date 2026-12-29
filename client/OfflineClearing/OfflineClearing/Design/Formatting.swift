@@ -1,7 +1,6 @@
-// Подписи с датами и числами в новом дизайне: «09:27», «23 дек., 09:00», «Сегодня»,
-// «1 запись», «3 записи», «5 записей».
 import Foundation
 
+/// Даты, время и числительные в виде, привычном для русского интерфейса.
 enum RuFormat {
     private static let locale = Locale(identifier: "ru_RU")
 
@@ -20,21 +19,21 @@ enum RuFormat {
 
     static func date(_ seconds: Int64) -> Date { Date(timeIntervalSince1970: TimeInterval(seconds)) }
 
-    /// «09:27».
+    /// Время, например «09:27».
     static func time(_ seconds: Int64) -> String { timeFormatter.string(from: date(seconds)) }
 
-    /// «23 дек., 09:00».
+    /// День и время, например «23 дек., 09:00».
     static func dayTime(_ seconds: Int64) -> String { dayTimeFormatter.string(from: date(seconds)) }
 
-    /// «16 декабря 2026, 09:27».
+    /// Полная дата и время, например «16 декабря 2026, 09:27».
     static func full(_ seconds: Int64) -> String { fullFormatter.string(from: date(seconds)) }
 
-    /// Время для строки журнала: сегодня — «09:27», иначе — «12 дек., 09:27».
+    /// Время для строки журнала. Если запись не сегодняшняя, добавляется дата.
     static func rowTime(_ seconds: Int64, now: Date = Date()) -> String {
         Calendar.current.isDate(date(seconds), inSameDayAs: now) ? time(seconds) : dayTime(seconds)
     }
 
-    /// Заголовок группы журнала: «Сегодня», «Вчера», «14 декабря», «14 декабря 2025».
+    /// Заголовок группы журнала: «Сегодня», «Вчера» или дата. Год указывается, если он не текущий.
     static func dayHeader(_ seconds: Int64, now: Date = Date()) -> String {
         let calendar = Calendar.current
         let day = date(seconds)
@@ -45,12 +44,12 @@ enum RuFormat {
         return (sameYear ? dayFormatter : dayYearFormatter).string(from: day)
     }
 
-    /// «Сегодня, 09:27», «Вчера, 18:40», «14 декабря, 18:40».
+    /// День и время, например «Сегодня, 09:27» или «14 декабря, 18:40».
     static func dayAndTime(_ seconds: Int64, now: Date = Date()) -> String {
         "\(dayHeader(seconds, now: now)), \(time(seconds))"
     }
 
-    /// Согласование с числом: plural(1, «запись», «записи», «записей»).
+    /// Выбирает форму слова для числа: 1 «запись», 3 «записи», 5 «записей».
     static func plural(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
         let tens = count % 100, units = count % 10
         if (11...14).contains(tens) { return "\(count) \(many)" }

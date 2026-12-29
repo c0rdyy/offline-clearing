@@ -1,15 +1,12 @@
-// Предложение «Включить автосинхронизацию» на главном экране (docs/10, п. 2.4; этап E6).
-// Показывается участникам, у которых нет ключа синхронизации: зарегистрированным до
-// обновления приложения или потерявшим ключ. Включение — один запрос Face ID или Touch ID:
-// приложение создает ключ синхронизации и привязывает его на узле подписью ключом платежей.
-// Регистрация по новому коду создает оба ключа сразу, и раздел не появляется.
 import SwiftUI
 import ClientCrypto
 import ClientNetwork
 
+/// Выбор ключа, которым подписываются запросы синхронизации.
 enum AppSync {
-    /// Ключ для /sync: ключ синхронизации, если он привязан и есть на устройстве,
-    /// иначе ключ платежей (Face ID на каждый пакет, как в MVP).
+    /// Возвращает ключ синхронизации, а если его нет, ключ платежей.
+    ///
+    /// Ключ платежей требует подтверждения Face ID или Touch ID на каждый запрос.
     static func requestKey(for profile: ParticipantProfile) throws -> RequestKey? {
         if let key = try loadSyncKey(for: profile, syncKeys: AppKeys.syncManager) {
             return .sync(key)
@@ -17,13 +14,15 @@ enum AppSync {
         return try AppKeys.manager.load().map { .payment($0) }
     }
 
-    /// Ключ синхронизации готов: привязан на узле (по профилю) и лежит на устройстве.
+    /// Привязан ли ключ синхронизации к участнику и есть ли он на устройстве.
     static func enabled(for profile: ParticipantProfile) -> Bool {
         (try? loadSyncKey(for: profile, syncKeys: AppKeys.syncManager)) != nil
     }
 
-    /// Узел не знает ключа синхронизации (sync_key_not_set): забыть его в профиле,
-    /// чтобы главный экран снова предложил включение. Возвращает обновленный профиль.
+    /// Удаляет ключ синхронизации из профиля, если узел его не знает.
+    ///
+    /// После этого главный экран снова предложит включить автосинхронизацию.
+    /// Возвращает обновленный профиль.
     static func forgetSyncKey() -> ParticipantProfile? {
         guard var profile = AppProfile.load() else { return nil }
         profile.syncPublicKey = nil
@@ -32,15 +31,19 @@ enum AppSync {
     }
 }
 
+/// Предложение включить автосинхронизацию на главном экране.
+///
+/// Показывается, если у участника нет ключа синхронизации. Приложение создает ключ
+/// и привязывает его на узле, подписывая запрос ключом платежей. При новой регистрации
+/// оба ключа создаются сразу, и предложение не появляется.
 struct AutoSyncSection: View {
     let profile: ParticipantProfile
-    /// Ключ привязан: главный экран берет обновленный профиль и прячет раздел.
+    /// Вызывается с обновленным профилем после привязки ключа.
     var onEnabled: (ParticipantProfile) -> Void
 
     @State private var busy = false
     @State private var error = ""
 
-    /// Карточка на «Кошельке» в стиле нового дизайна (docs/12, шаг 3).
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 14) {
@@ -86,7 +89,7 @@ struct AutoSyncSection: View {
                                                       syncKeys: AppKeys.syncManager)
                 onEnabled(updated)
                 AppNotifications.shared.profileReady(updated)
-                // Сразу отправить журнал уже новым ключом, без Face ID.
+                // Сразу отправляем журнал новым ключом.
                 await AppSyncController.shared.automatic(.foreground)
             } catch {
                 self.error = "\(error)"

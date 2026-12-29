@@ -1,8 +1,7 @@
-// Ключ синхронизации (этап E5): регистрация с двумя ключами, включение ключа у уже
-// зарегистрированного участника, /sync ключом синхронизации, сброс регистрации.
-// NodeClient говорит с имитацией узла через URLProtocol: имитация проверяет заголовки
-// и подписи по правилам server/app/api/routes.py (README, «Уточнения API узла (этап E)»).
-// Проверка с настоящим узлом — NodeSyncTests.testSyncKeyAgainstNode.
+// Ключ синхронизации: регистрация с двумя ключами, привязка позже, синхронизация и сброс.
+//
+// Узел заменяет имитация, которая проверяет заголовки и подписи так же, как
+// server/app/api/routes.py. Проверка с настоящим узлом находится в NodeSyncTests.
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -13,7 +12,7 @@ import XCTest
 @testable import ClientJournal
 @testable import ClientNetwork
 
-/// Узел в памяти: вызовы, участники, проверка подписей запросов.
+/// Имитация узла: хранит участников и проверяет подписи запросов.
 final class MockNode {
     struct Participant {
         let id: UUID
@@ -22,7 +21,7 @@ final class MockNode {
         let spendCap: Int64
     }
 
-    /// Заголовки и тело принятого подписанного запроса.
+    /// Принятый подписанный запрос.
     struct Seen {
         let path: String
         let key: String?
@@ -74,7 +73,7 @@ final class MockNode {
                 throw Failure(status: 401, code: code)
             }
         }
-        /// X-Sync-Signature обязателен, если в теле есть ключ синхронизации, и запрещен без него.
+        /// Проверяет, что подпись ключом синхронизации есть только вместе с самим ключом.
         func syncProof() throws -> Data? {
             let key = (json["sync_public_key"] as? String).flatMap { Data(base64Encoded: $0) }
             if let key {
@@ -150,7 +149,7 @@ final class MockNode {
     }
 }
 
-/// Перехватывает запросы NodeClient и отдает их MockNode.
+/// Перехватывает запросы `NodeClient` и передает их имитации узла.
 final class MockNodeProtocol: URLProtocol {
     static var node: MockNode?
     private static let lock = NSLock()
@@ -216,7 +215,7 @@ final class SyncKeyTests: XCTestCase {
         configuration.protocolClasses = [MockNodeProtocol.self]
         client = NodeClient(baseURL: URL(string: "https://node.test")!, session: URLSession(configuration: configuration))
         secrets = InMemorySecretStore()
-        // Программные ключи и на Mac с Secure Enclave: подпись без Touch ID.
+        // Программные ключи не вызывают запрос Touch ID даже на Mac с Secure Enclave.
         keys = DeviceKeyManager(store: secrets, allowSoftwareKey: true)
         keys.useSecureEnclave = false
         syncKeys = keys.syncKeys()
@@ -244,7 +243,7 @@ final class SyncKeyTests: XCTestCase {
         XCTAssertEqual(syncKeys.purpose, .sync)
     }
 
-    /// Два ключа в одном хранилище под разными именами; удаление одного не трогает другой.
+    /// Два ключа хранятся отдельно, и удаление одного не затрагивает другой.
     func testSyncKeyStoredSeparately() throws {
         let payment = try keys.create()
         XCTAssertNil(try syncKeys.load())
@@ -260,7 +259,7 @@ final class SyncKeyTests: XCTestCase {
         XCTAssertNil(try syncKeys.load())
         XCTAssertEqual(try keys.load()?.publicKey, payment.publicKey)
 
-        // Программный ключ синхронизации не загружается в сборке без разрешения.
+        // Программный ключ не загружается там, где он запрещен.
         _ = try syncKeys.create()
         XCTAssertThrowsError(try DeviceKeyManager(store: secrets, allowSoftwareKey: false, purpose: .sync).load())
     }
@@ -294,7 +293,7 @@ final class SyncKeyTests: XCTestCase {
         XCTAssertNil(try loadSyncKey(for: profile, syncKeys: syncKeys))
     }
 
-    /// Профиль, сохраненный до этапа E, читается без поля ключа синхронизации.
+    /// Профиль старой версии, в котором нет ключа синхронизации, читается без ошибок.
     func testOldProfileDecodes() throws {
         let profile = ParticipantProfile(nodeURL: URL(string: "https://node")!, participantId: UUID(), name: "А",
                                          certificate: Data(count: 4), nodePublicKey: Data(count: 4), registeredAt: 1)
@@ -326,7 +325,7 @@ final class SyncKeyTests: XCTestCase {
         XCTAssertEqual(request.key, "payment")
         XCTAssertTrue(request.syncSignature)
 
-        // Повтор (например, ответ потерялся) привязывает тот же ключ устройства.
+        // Повторный запрос, например после потери ответа, привязывает тот же ключ.
         _ = try await enableSyncKey(client: client, profiles: profiles, paymentKey: payment, syncKeys: syncKeys)
         XCTAssertEqual(try syncKeys.load()?.publicKey, sync.publicKey)
     }
@@ -342,7 +341,7 @@ final class SyncKeyTests: XCTestCase {
         XCTAssertTrue(node.seen.isEmpty)
     }
 
-    /// Привязка к чужому участнику: ошибка узла, профиль не меняется.
+    /// Узел не знает такого участника: возвращается ошибка, профиль не меняется.
     func testBindSyncKeyForUnknownParticipant() async throws {
         _ = try await register(withSyncKey: false)
         let payment = try XCTUnwrap(try keys.load())
@@ -376,8 +375,7 @@ final class SyncKeyTests: XCTestCase {
         XCTAssertEqual(info.nextClearingAt, node.nextClearingAt)
     }
 
-    /// Ключ синхронизации не привязан на узле: ошибка sync_key_not_set, приложение
-    /// синхронизирует ключом платежей.
+    /// Узел не знает ключа синхронизации и отвечает ошибкой `sync_key_not_set`.
     @MainActor
     func testSyncKeyNotSetOnNode() async throws {
         let profile = try await register(withSyncKey: false)
@@ -397,7 +395,7 @@ final class SyncKeyTests: XCTestCase {
         XCTAssertNotNil(outcome.certificate)
     }
 
-    /// Расписание выключено или узел старше этапа E: next_clearing_at = null или поля нет.
+    /// Если расписание выключено, времени следующего клиринга в ответе нет.
     func testNextClearingAtOptional() async throws {
         node.nextClearingAt = nil
         let info = try await client.nodeInfo()

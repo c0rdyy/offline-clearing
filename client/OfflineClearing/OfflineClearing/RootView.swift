@@ -1,21 +1,15 @@
-// Каркас нового дизайна (docs/12_Новый_дизайн.md, шаг 2). До регистрации — экран
-// регистрации. После — на iPhone три вкладки «Кошелёк», «Журнал», «Профиль» с панелью
-// вкладок из макета; на Mac — боковая панель шириной 254 pt с разделами «Кошелёк»,
-// «Журнал», «Синхронизация», «Профиль», «Служебное» (кадр «macOS · mac»).
-// Профиль участника хранится здесь: его обновляют регистрация, синхронизация,
-// пополнение резерва и сброс в «Служебном».
 import SwiftUI
 import ClearingProtocol
 import ClientNetwork
 
-/// Разделы приложения: на iPhone первые три — вкладки, на Mac все пять — в боковой панели.
+/// Разделы приложения. На iPhone три из них доступны как вкладки, на Mac все пять находятся
+/// в боковой панели.
 enum AppSection: String, CaseIterable, Identifiable {
     case wallet, journal, sync, profile, service
 
     var id: String { rawValue }
 
-    /// Вкладки iPhone (кадр «Кошелёк · home»). Синхронизация открывается с карточки
-    /// на главном экране, «Служебное» — из профиля.
+    /// Вкладки на iPhone. Синхронизация открывается с главного экрана, «Служебное» из профиля.
     static let phoneTabs: [AppSection] = [.wallet, .journal, .profile]
 
     var title: String {
@@ -39,9 +33,13 @@ enum AppSection: String, CaseIterable, Identifiable {
     }
 }
 
+/// Корневой экран: регистрация, а после нее разделы приложения.
+///
+/// Здесь хранится профиль участника. Его обновляют регистрация, синхронизация, пополнение
+/// резерва и сброс регистрации.
 struct RootView: View {
     @State private var profile: ParticipantProfile? = AppProfile.load()
-    /// Сообщение проверки после установки (прежняя регистрация удалена).
+    /// Сообщение о том, что регистрация прежней установки удалена.
     @State private var installNotice: String? = AppProfile.takeInstallNotice()
     @State private var section: AppSection = .wallet
     @Environment(\.scenePhase) private var scenePhase
@@ -67,17 +65,17 @@ struct RootView: View {
         } message: {
             Text(installNotice ?? "")
         }
-        // Сброс регистрации или новая регистрация: начать снова с «Кошелька».
+        // После регистрации или сброса показываем главный экран.
         .onChange(of: profile?.participantId) { section = .wallet }
-        // Приложение могло запуститься в фоне на заблокированном iPhone (этап E9): тогда
-        // профиль не читался. После разблокировки прочитать его заново.
+        // Если приложение запустилось в фоне на заблокированном iPhone, профиль прочитать не
+        // удалось. Читаем его снова после разблокировки.
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }
             if installNotice == nil { installNotice = AppProfile.takeInstallNotice() }
             let fresh = AppProfile.load()
             if fresh != profile { profile = fresh }
         }
-        // Автосинхронизация кладет новый сертификат в профиль и сообщает об изменении журнала.
+        // Синхронизация могла сохранить в профиле новый сертификат.
         .onReceive(NotificationCenter.default.publisher(for: .journalChanged)) { _ in
             let fresh = AppProfile.load()
             if fresh != profile { profile = fresh }
@@ -85,11 +83,11 @@ struct RootView: View {
     }
 }
 
-/// Содержимое раздела в собственном стеке навигации.
+/// Содержимое раздела с собственной навигацией.
 private struct SectionContent: View {
     let section: AppSection
     @Binding var profile: ParticipantProfile?
-    /// Переход в другой раздел: «Все записи» на главном экране, аватар — в профиль.
+    /// Открывает другой раздел, например журнал с главного экрана.
     var open: (AppSection) -> Void = { _ in }
 
     var body: some View {
@@ -100,7 +98,7 @@ private struct SectionContent: View {
             case .journal:
                 JournalView(profile: current) { profile = $0 }
             case .sync:
-                // Раздел боковой панели Mac: без кнопки «назад», она закрывала бы окно.
+                // Это корневой экран раздела, возвращаться с него некуда.
                 SyncView(profile: current, showsBack: false) { profile = $0 }
             case .profile:
                 ProfileView(profile: $profile)
@@ -114,9 +112,10 @@ private struct SectionContent: View {
 // MARK: - iPhone
 
 #if os(iOS)
-/// Три вкладки. Каждая держит свой стек навигации и создается при первом открытии;
-/// при возврате на вкладку позиция в журнале сохраняется. Смена вкладок — растворение
-/// за 160 мс. Панель вкладок видна только на корневых экранах, вложенные экраны ее закрывают.
+/// Три вкладки приложения на iPhone.
+///
+/// Вкладка создается при первом открытии и сохраняет свое состояние. Панель вкладок видна
+/// только на корневых экранах.
 private struct PhoneShell: View {
     @Binding var profile: ParticipantProfile?
     @Binding var section: AppSection
@@ -140,15 +139,14 @@ private struct PhoneShell: View {
         }
         .animation(Theme.tabTransition, value: section)
         .onChange(of: section, initial: true) { _, tab in
-            // Разделы Mac без своей вкладки на iPhone открываются из «Кошелька».
+            // У синхронизации и «Служебного» нет своей вкладки на iPhone.
             if !AppSection.phoneTabs.contains(tab) { section = .wallet; return }
             opened.insert(tab)
         }
     }
 }
 
-/// Панель вкладок из макета: высота 56 pt над полосой жестов, линия сверху #E6E9F1,
-/// значки 23 pt, подписи 12 pt; выбранная вкладка — синим и полужирным.
+/// Панель вкладок внизу экрана.
 struct PhoneTabBar: View {
     @Binding var selection: AppSection
 
@@ -186,13 +184,13 @@ struct PhoneTabBar: View {
 // MARK: - Mac
 
 #if os(macOS)
-/// Окно Mac: боковая панель и раздел справа. Раздел живет в своем стеке навигации;
-/// выбор пункта в боковой панели (и повторный выбор того же пункта) открывает раздел
-/// с корневого экрана. Системная панель окна скрыта: «назад» — круглая кнопка экранов.
+/// Окно на Mac: боковая панель слева, выбранный раздел справа.
+///
+/// Выбор пункта в боковой панели, в том числе уже открытого, показывает раздел с начала.
 private struct MacShell: View {
     @Binding var profile: ParticipantProfile?
     @Binding var section: AppSection
-    /// Меняется при каждом нажатии в боковой панели: стек раздела создается заново.
+    /// Увеличивается при каждом выборе раздела, чтобы его навигация создавалась заново.
     @State private var visit = 0
 
     var body: some View {
@@ -218,8 +216,7 @@ private struct MacShell: View {
     }
 }
 
-/// Боковая панель из макета: фон #F4F5F9, аватар 42 pt с именем и коротким кодом,
-/// пункты 48 pt со значками 20 pt; выбранный — на #E1E5FF синим полужирным.
+/// Боковая панель с именем участника и списком разделов.
 private struct MacSidebar: View {
     let profile: ParticipantProfile?
     let selection: AppSection
@@ -230,7 +227,6 @@ private struct MacSidebar: View {
             if let profile {
                 HStack(spacing: 14) {
                     InitialsAvatar(name: profile.name)
-                    // Короткий код нужен только при оплате и получении; здесь — одно имя.
                     Text(profile.name).font(Theme.font(17, .bold)).tracking(-0.37)
                         .foregroundStyle(Theme.text).lineLimit(1)
                 }
@@ -241,7 +237,7 @@ private struct MacSidebar: View {
             VStack(spacing: 9) {
                 ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { index, item in
                     row(item)
-                        // ⌘1 … ⌘5 — разделы боковой панели.
+                        // Разделы открываются сочетаниями от ⌘1 до ⌘5.
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
                         .help("\(item.title) (⌘\(index + 1))")
                 }
@@ -281,8 +277,7 @@ private struct MacSidebar: View {
 
 // MARK: - Баннер исполнения
 
-/// Уведомление об исполнении, пока приложение на экране (этап E10). Скрывается само через
-/// несколько секунд или по нажатию.
+/// Баннер об исполнении платежа. Скрывается по нажатию или через несколько секунд.
 private struct NoticeBanner: View {
     var body: some View {
         if let notice = AppNotifications.shared.banner {

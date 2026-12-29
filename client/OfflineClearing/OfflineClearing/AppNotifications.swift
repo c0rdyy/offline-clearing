@@ -1,10 +1,3 @@
-// Уведомления (docs/10, п. 5, В6; этап E10). Тексты составляет ClientJournal (Notices),
-// здесь — показ: системное уведомление, когда приложение в фоне, и баннер внутри
-// приложения, когда оно на экране. Push-уведомлений (APNs) нет: уведомление об исполнении
-// приходит после первой синхронизации, которая случилась после клиринга.
-//
-// Разрешение запрашивается после регистрации, у уже зарегистрированных — при включении
-// автосинхронизации или при первом запуске с включенной автосинхронизацией.
 import Foundation
 import Observation
 import SwiftUI
@@ -16,30 +9,37 @@ import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
+/// Уведомления об исполнении платежей, приостановке участника, ошибках синхронизации
+/// и окончании сертификата.
+///
+/// Тексты составляет `Notices`, здесь только показ. Push-уведомлений нет: об исполнении
+/// приложение узнает при первой синхронизации после клиринга.
 @MainActor
 @Observable
 final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
     static let shared = AppNotifications()
 
-    /// Баннер внутри приложения (уведомление об исполнении, пока приложение на экране).
+    /// Уведомление, которое сейчас показано баннером внутри приложения.
     private(set) var banner: Notice?
 
-    /// Приложение на экране (scenePhase == .active).
+    /// Находится ли приложение на переднем плане.
     @ObservationIgnored var appActive = false
     @ObservationIgnored private var bannerTask: Task<Void, Never>?
 
-    /// На какой срок сертификата назначено предупреждение «истекает в течение суток».
+    /// Ключ настроек: срок сертификата, для которого уже назначено предупреждение.
     private static let warningKey = "certificate-warning-valid-until"
 
     private override init() {}
 
-    /// До первого показа: делегат решает, показывать ли уведомление поверх открытого приложения.
+    /// Назначает делегата центра уведомлений. Вызывается при запуске, до первого уведомления.
     func start() {
         UNUserNotificationCenter.current().delegate = self
     }
 
-    /// Участник зарегистрирован и автосинхронизация включена: спросить разрешение (один раз,
-    /// дальше система ответ запоминает) и назначить предупреждение о сроке сертификата.
+    /// Запрашивает разрешение на уведомления и назначает предупреждение о сроке сертификата.
+    ///
+    /// Вызывается, когда участник зарегистрирован и автосинхронизация включена. Система
+    /// спрашивает разрешение один раз и запоминает ответ.
     func profileReady(_ profile: ParticipantProfile) {
         if let certificate = try? profile.parsedCertificate() {
             scheduleCertificateWarning(certificate)
@@ -51,10 +51,10 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Показать уведомление: на экране — баннером в приложении, иначе — системным.
+    /// Показывает уведомление: баннером, если приложение на экране, иначе через систему.
     func deliver(_ notice: Notice) {
         if onScreen {
-            // Об ошибках, которые требуют человека, на главном экране уже красный баннер.
+            // Об ошибках на главном экране уже сообщает красная плашка.
             guard notice.kind == .cleared else { return }
             show(notice)
         } else {
@@ -62,8 +62,10 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Сертификат получен или обновлен: предупредить за сутки до конца срока. Система покажет
-    /// предупреждение, даже если приложение не запущено; новый сертификат его заменяет.
+    /// Назначает предупреждение за сутки до окончания сертификата.
+    ///
+    /// Система покажет его, даже если приложение закрыто. Новый сертификат заменяет
+    /// прежнее предупреждение.
     func scheduleCertificateWarning(_ certificate: Certificate) {
         let validUntil = certificate.validUntil
         let defaults = UserDefaults.standard
@@ -71,15 +73,15 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
         guard let warning = Notices.certificateExpiring(validFrom: certificate.validFrom, validUntil: validUntil,
                                                         now: AppJournal.now, scheduledFor: scheduledFor)
         else { return }
-        // Срок сертификата считается по часам устройства, поэтому и предупреждение — на время
-        // по календарю, а не через интервал.
+        // Срок сертификата проверяется по часам устройства, поэтому предупреждение назначается
+        // на дату, а не через интервал.
         let fireAt = warning.fireAt > AppJournal.now
             ? Date(timeIntervalSince1970: TimeInterval(warning.fireAt)) : nil
         post(warning.notice, at: fireAt)
         defaults.set(NSNumber(value: validUntil), forKey: Self.warningKey)
     }
 
-    /// Регистрация сброшена: предупреждение о сертификате прежнего участника не нужно.
+    /// Отменяет предупреждение о сертификате после сброса регистрации.
     func registrationRemoved() {
         UNUserNotificationCenter.current().removePendingNotificationRequests(
             withIdentifiers: [Notice.Kind.certificateExpiring.rawValue])
@@ -93,8 +95,8 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: Показ
 
-    /// На macOS окно остается «активным» для SwiftUI, даже когда пользователь в другом
-    /// приложении, поэтому проверяется и активность самого приложения.
+    /// На macOS окно остается активным для SwiftUI, даже когда пользователь работает в другой
+    /// программе, поэтому дополнительно проверяется активность самого приложения.
     private var onScreen: Bool {
         #if os(macOS)
         return appActive && NSApplication.shared.isActive
@@ -113,7 +115,7 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// fireAt nil — показать сразу.
+    /// Отправляет системное уведомление. Если `fireAt` не задан, оно показывается сразу.
     private func post(_ notice: Notice, at fireAt: Date?) {
         let content = UNMutableNotificationContent()
         content.title = notice.title
@@ -126,14 +128,13 @@ final class AppNotifications: NSObject, UNUserNotificationCenterDelegate {
                 repeats: false)
         }
         let request = UNNotificationRequest(identifier: notice.identifier, content: content, trigger: trigger)
-        // Без разрешения система уведомление не покажет; синхронизация от этого не зависит.
+        // Без разрешения система не покажет уведомление. На синхронизацию это не влияет.
         UNUserNotificationCenter.current().add(request) { _ in }
     }
 
     // MARK: UNUserNotificationCenterDelegate
 
-    /// Уведомление пришло, пока приложение на экране (например, назначенное предупреждение
-    /// о сертификате): показать его как обычно, баннером системы.
+    /// Показывает баннером системы уведомление, которое пришло при открытом приложении.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {

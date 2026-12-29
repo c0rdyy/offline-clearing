@@ -1,23 +1,25 @@
-// Общие журнал и плательщик приложения (этап C7). Один журнал на все экраны:
-// SwiftData-хранилище открывается один раз и используется с главного потока.
 import Foundation
 import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
 extension Notification.Name {
-    /// Журнал изменился (оплата, прием): главный экран пересчитывает сводку.
+    /// Журнал изменился: экраны должны перечитать остаток и записи.
     static let journalChanged = Notification.Name("ru.diplom.OfflineClearing.journalChanged")
 }
 
+/// Общие для всех экранов журнал, плательщик и получатель.
+///
+/// Хранилище открывается один раз и используется с главного потока.
 enum AppJournal {
     static func notifyChanged() {
         NotificationCenter.default.post(name: .journalChanged, object: nil)
     }
 
-    /// Открытый журнал. Неудачное открытие не запоминается: при запуске в фоне на
-    /// заблокированном iPhone файл журнала недоступен (класс защиты complete, этап E9),
-    /// а после разблокировки журнал должен открыться в том же процессе.
+    /// Открытый журнал.
+    ///
+    /// Неудачная попытка не запоминается. Пока iPhone заблокирован, файл журнала недоступен,
+    /// но после разблокировки журнал должен открыться без перезапуска приложения.
     private static var opened: Journal?
 
     static func journal() throws -> Journal {
@@ -39,9 +41,9 @@ enum AppJournal {
 
     static let syncState = UserDefaultsSyncStateStore()
 
-    /// Время последней синхронизации с узлом (записывает Synchronizer).
+    /// Время последней успешной синхронизации с узлом.
     static var lastSyncAt: Int64? { syncState.load().lastSyncAt }
 
-    /// Время устройства в секундах Unix: оплата идет без сети, по часам устройства.
+    /// Текущее время устройства в секундах Unix. Оплата идет без сети, другого времени нет.
     static var now: Int64 { Int64(Date().timeIntervalSince1970) }
 }

@@ -1,14 +1,9 @@
-// Экран «Профиль» (docs/05_Клиент.md, раздел 2; US-7; этап C11). Новый дизайн —
-// docs/12, шаг 9, кадры «Кошелёк · profile, key, reserve, topok, topfail»: имя и
-// короткий код, узел, участник, регистрация, сертификат, автосинхронизация,
-// следующий клиринг по расписанию (этап E9) и пополнение резерва. Пополнение
-// требует сети и подтверждения Face ID / Touch ID. На iPhone справа вверху —
-// вход в «Служебное» (на Mac оно в боковой панели).
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
+/// Профиль участника: сведения о регистрации, сертификат и пополнение резерва.
 struct ProfileView: View {
     @Binding var profile: ParticipantProfile?
 
@@ -103,7 +98,7 @@ struct ProfileView: View {
             }
             .padding(.top, 8)
             #endif
-            // На Mac заголовок «Профиль» стоит над обеими колонками (body).
+            // На Mac заголовок уже показан над обеими колонками.
             HStack(spacing: 16) {
                 InitialsAvatar(name: shown.name, size: 64)
                 VStack(alignment: .leading, spacing: 4) {
@@ -124,7 +119,7 @@ struct ProfileView: View {
             InfoRow(label: "Участник", value: "\(id.prefix(4))…\(id.suffix(4))"),
             InfoRow(label: "Регистрация", value: RuFormat.dayTime(shown.registeredAt)),
         ]
-        // Время следующего клиринга из последнего ответа узла (docs/10, п. 4.5; этап E9).
+        // Время следующего клиринга из последнего ответа узла.
         if let clearing = BackgroundSyncPlan.clearingText(AppJournal.syncState.load().nextClearingAt) {
             rows.append(InfoRow(label: "Следующий клиринг", value: clearing))
         }
@@ -134,8 +129,7 @@ struct ProfileView: View {
 
 // MARK: - Сертификат
 
-/// «Сертификат» (кадр «key»): номер, участник, предел, срок, открытый ключ устройства
-/// и проверка подписи узла.
+/// Сведения о сертификате и результат проверки подписи узла.
 struct CertificateView: View {
     let profile: ParticipantProfile
     @Environment(\.dismiss) private var dismiss
@@ -193,7 +187,7 @@ struct CertificateView: View {
         #endif
     }
 
-    /// «04 C7 AD 46 …» парами символов.
+    /// Разделяет шестнадцатеричную строку на пары символов.
     private static func grouped(_ hex: String) -> String {
         var pairs: [String] = []
         var rest = Substring(hex)
@@ -207,12 +201,12 @@ struct CertificateView: View {
 
 // MARK: - Пополнение резерва
 
-/// «Пополнение резерва» (кадры «reserve», «topok», «topfail»): сумма, остаток без сети
-/// после пополнения, «Пополнить резерв» с Face ID, затем экран результата.
+/// Пополнение резерва со счета. Требует связи с узлом и подтверждения Face ID или Touch ID.
 struct TopUpView: View {
     let profile: ParticipantProfile
     var onProfileUpdated: (ParticipantProfile) -> Void
 
+    /// Чем закончилось пополнение.
     private enum Outcome {
         case done(amount: Int64, result: TopUpResult, available: Int64?)
         case insufficient(amount: Int64, message: String)

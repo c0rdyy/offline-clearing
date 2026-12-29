@@ -1,8 +1,7 @@
-"""Клиринг по нетто-позициям (US-11, T-8; docs/04_Клиринг.md).
+"""Клиринг по нетто-позициям (docs/04_Клиринг.md).
 
-Сеанс выполняется в одной транзакции СУБД: либо исполняется целиком, либо
-не исполняется. В сеанс входят все сохраненные и еще не исполненные
-транзакции, каждая исполняется ровно один раз (cleared_run_id).
+Сеанс выполняется в одной транзакции базы: исполняется либо целиком, либо никак. В него
+входят все сохраненные и еще не исполненные транзакции, каждая исполняется ровно один раз.
 """
 
 from __future__ import annotations
@@ -19,26 +18,29 @@ from ..db import models as m
 from . import audit, ledger
 from .errors import ServiceError
 
-CLEARING_LOCK = 0x0C1EA2  # номер рекомендательной блокировки: сеансы не идут параллельно
+CLEARING_LOCK = 0x0C1EA2  # ключ блокировки, с которой сеансы не идут одновременно
 
 
 @dataclass
 class Position:
+    """Сколько участник заплатил и получил за сеанс."""
+
     participant_id: uuid.UUID
     paid: int = 0
     received: int = 0
 
     @property
     def net(self) -> int:
+        """Разница между полученным и заплаченным. У должника отрицательная."""
         return self.received - self.paid
 
 
 def awaiting_clearing():
     """Условие отбора транзакций для сеанса: еще не исполнена и не превышает предел сертификата.
 
-    Превышение предела честный получатель отклоняет (проверка 7), поэтому такая
-    транзакция означает сговор. Она хранится как доказательство нарушения, но не
-    оплачивается, иначе недостающую сумму выплатил бы оператор.
+    Превышение предела честный получатель отклоняет (docs/02_Протокол.md, п. 4.2),
+    поэтому такая транзакция означает сговор. Она хранится как доказательство
+    нарушения, но не оплачивается: иначе недостающую сумму выплатил бы оператор.
     """
     within_cap = exists().where(m.Certificate.serial == m.Transaction.cert_serial,
                                 m.Transaction.cumulative <= m.Certificate.spend_cap)
@@ -46,19 +48,22 @@ def awaiting_clearing():
 
 
 def run_clearing(db: Session, admin_id: uuid.UUID | None) -> m.ClearingRun:
-    """Ручной запуск администратором (US-11)."""
+    """Проводит клиринг по команде администратора."""
     with db.begin():
         _lock(db)
         return _run(db, admin_id, m.ClearingTrigger.manual, None)
 
 
 def run_scheduled(db: Session, slot: datetime) -> tuple[str, m.ClearingRun | None]:
-    """Запуск по расписанию за слот slot (docs/10, п. 4.3).
+    """Проводит клиринг по расписанию за слот slot.
 
-    Возвращает ("ran", сеанс), ("done", сеанс), если за этот слот сеанс уже был
-    (второй планировщик или повторная проверка), или ("empty", None), если
-    исполнять нечего: пустые сеансы не создаются (решение В5).
-    Под той же блокировкой, что и ручной запуск, поэтому они не мешают друг другу.
+    Возвращает результат и сеанс:
+
+    - ran: сеанс проведен;
+    - done: за этот слот сеанс уже был;
+    - empty: исполнять нечего, сеанс не создан.
+
+    Использует ту же блокировку, что и ручной запуск, поэтому сеансы не мешают друг другу.
     """
     with db.begin():
         _lock(db)
@@ -72,19 +77,20 @@ def run_scheduled(db: Session, slot: datetime) -> tuple[str, m.ClearingRun | Non
 
 
 def _lock(db: Session) -> None:
+    """Ждет завершения другого сеанса. Блокировка снимается вместе с транзакцией."""
     db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": CLEARING_LOCK})
 
 
 def _run(db: Session, admin_id: uuid.UUID | None, trigger: m.ClearingTrigger, slot: datetime | None) -> m.ClearingRun:
-    """Сеанс клиринга внутри уже открытой транзакции под блокировкой."""
+    """Проводит сеанс. Транзакция уже открыта, блокировка получена."""
     now = clock.now_dt()
     run = m.ClearingRun(started_by=admin_id, started_at=now, status="running", tx_count=0, total_amount=0,
                         trigger=trigger, scheduled_for=slot)
     db.add(run)
     db.flush()
 
-    # Одной командой отмечаем транзакции сеанса. Транзакции, сохраненные
-    # параллельной синхронизацией после этого момента, войдут в следующий сеанс.
+    # Все транзакции сеанса отмечаются одной командой. Те, что параллельная синхронизация
+    # сохранит позже, войдут в следующий сеанс.
     tx_count = db.execute(
         update(m.Transaction).where(awaiting_clearing()).values(cleared_run_id=run.id)
         .execution_options(synchronize_session=False)
@@ -113,7 +119,7 @@ def _run(db: Session, admin_id: uuid.UUID | None, trigger: m.ClearingTrigger, sl
 
 
 def _positions(db: Session, run_id: int) -> dict[uuid.UUID, Position]:
-    """paid и received каждого участника по транзакциям сеанса (группировка в СУБД)."""
+    """Считает по транзакциям сеанса, сколько заплатил и получил каждый участник."""
     positions: dict[uuid.UUID, Position] = {}
     in_run = m.Transaction.cleared_run_id == run_id
     for payer, total in db.execute(
@@ -128,7 +134,7 @@ def _positions(db: Session, run_id: int) -> dict[uuid.UUID, Position]:
 
 
 def _execute(db: Session, run_id: int, positions: dict[uuid.UUID, Position]) -> None:
-    """Проводки по счетам: должнику — списание нетто-позиции, кредитору — зачисление."""
+    """Изменяет счета: списывает позицию у должников и зачисляет кредиторам."""
     if not positions:
         return
     accounts = {
@@ -140,7 +146,7 @@ def _execute(db: Session, run_id: int, positions: dict[uuid.UUID, Position]) -> 
     operator = None
     for pid in sorted(positions, key=str):
         p, account = positions[pid], accounts[pid]
-        # Предел сертификата cleared_paid + reserved не уменьшается ни у кого.
+        # Предел сертификата равен cleared_paid + reserved и после клиринга не уменьшается.
         account.cleared_paid += p.paid
         if p.net > 0:
             ledger.apply(db, account, m.LedgerKind.clearing_credit, p.net, balance_delta=p.net, run_id=run_id)
@@ -151,7 +157,11 @@ def _execute(db: Session, run_id: int, positions: dict[uuid.UUID, Position]) -> 
 
 
 def _cover_debit(db: Session, run_id: int, account: m.Account, amount: int, operator: m.Account | None):
-    """Покрыть отрицательную позицию: резерв, затем свободный остаток, затем оператор с задолженностью."""
+    """Списывает долг участника: сначала из резерва, затем со свободного остатка.
+
+    Если средств не хватило, остаток оплачивает оператор, а участник становится его должником.
+    Возвращает счет оператора, чтобы не блокировать его повторно.
+    """
     from_reserve = min(account.reserved, amount)
     from_balance = min(account.balance, amount - from_reserve)
     from_operator = amount - from_reserve - from_balance
@@ -177,9 +187,10 @@ def _cover_debit(db: Session, run_id: int, account: m.Account, amount: int, oper
 
 
 def transfers(positions) -> list[tuple[uuid.UUID, uuid.UUID, int]]:
-    """Перечень итоговых переводов: долг очередного должника гасится зачислениями очередным кредиторам.
+    """Составляет перечень итоговых переводов между участниками.
 
-    Переводов не больше, чем участников с ненулевой позицией, минус один.
+    Долг каждого должника по очереди распределяется между кредиторами, начиная с самых крупных
+    сумм. Переводов получается меньше, чем участников с ненулевой позицией.
     """
     debtors = sorted(((p.participant_id, -p.net) for p in positions if p.net < 0), key=lambda x: (-x[1], str(x[0])))
     creditors = sorted(((p.participant_id, p.net) for p in positions if p.net > 0), key=lambda x: (-x[1], str(x[0])))

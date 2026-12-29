@@ -1,4 +1,4 @@
-"""Регистрация участника по одноразовому коду (US-1, docs/07_Архитектура.md, раздел 6)."""
+"""Регистрация участника и привязка ключа синхронизации."""
 
 from __future__ import annotations
 
@@ -20,13 +20,15 @@ from .participants import check_amount, hash_code, lock_participants
 
 @dataclass
 class Registered:
+    """Результат регистрации."""
+
     participant: Participant
     account: Account
     certificate: Certificate
 
 
 def check_sync_key_format(sync_public_key: bytes, public_key: bytes) -> None:
-    """Ключ синхронизации: точка P-256 без сжатия, не совпадает с ключом платежей."""
+    """Проверяет, что ключ синхронизации корректен и отличается от ключа платежей."""
     try:
         crypto.load_public_key(sync_public_key)
     except crypto.CryptoError as exc:
@@ -36,7 +38,7 @@ def check_sync_key_format(sync_public_key: bytes, public_key: bytes) -> None:
 
 
 def key_taken(db: Session, key: bytes, *, except_participant=None) -> bool:
-    """Ключ уже есть у какого-либо участника: как ключ платежей или как ключ синхронизации."""
+    """Проверяет, использует ли этот ключ другой участник, в том числе как ключ другого вида."""
     query = select(Participant.id).where(or_(Participant.public_key == key, Participant.sync_public_key == key))
     if except_participant is not None:
         query = query.where(Participant.id != except_participant)
@@ -47,10 +49,10 @@ def register(
     db: Session, node_key: ec.EllipticCurvePrivateKey, *, code: str, public_key: bytes, reserve_amount: int,
     sync_public_key: bytes | None = None,
 ) -> Registered:
-    """Проверить код, перевести сумму в резерв, выдать сертификат, сделать участника активным.
+    """Регистрирует участника по одноразовому коду.
 
-    Подпись вызова (владение ключом платежей и ключом синхронизации, если он
-    передан) проверяется до вызова этой функции.
+    Переводит сумму в резерв, выдает сертификат и делает участника активным. Подписи, которые
+    доказывают владение ключами, должны быть проверены до вызова.
     """
     try:
         crypto.load_public_key(public_key)
@@ -93,11 +95,10 @@ def register(
 
 
 def bind_sync_key(db: Session, participant_id, sync_public_key: bytes) -> Participant:
-    """Привязать или заменить ключ синхронизации зарегистрированного участника (docs/10, раздел 2).
+    """Привязывает к участнику ключ синхронизации или заменяет прежний.
 
-    Подписи ключом платежей и новым ключом синхронизации проверяются до вызова.
-    Приостановленному участнику привязка тоже разрешена: ключ синхронизации
-    не дает тратить деньги, а синхронизация нужна, чтобы сдать журнал.
+    Подписи обоих ключей должны быть проверены до вызова. Для приостановленного участника это
+    тоже разрешено: тратить деньги ключ не позволяет, а передать журнал участнику нужно.
     """
     with db.begin():
         participant = db.scalar(lock_participants(select(Participant).where(Participant.id == participant_id)))

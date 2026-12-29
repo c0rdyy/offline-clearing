@@ -1,9 +1,8 @@
-"""Выявление нарушений при синхронизации (US-14; docs/02_Протокол.md, п. 4.3).
+"""Поиск нарушений при синхронизации.
 
-После сохранения новых транзакций узел проверяет всю известную ему цепочку
-каждого затронутого плательщика функцией protocol.verify.detect_violations,
-той же, что в эталонной реализации. Новое нарушение сохраняется вместе
-с подписанными транзакциями-доказательствами, а плательщик приостанавливается.
+После сохранения новых транзакций узел проверяет все известные ему платежи каждого
+затронутого плательщика. Новое нарушение сохраняется вместе с транзакциями, которые его
+доказывают, а плательщик приостанавливается.
 """
 
 from __future__ import annotations
@@ -35,7 +34,10 @@ def detect_for_payers(
     detected_by: uuid.UUID | None,
     locked: dict[uuid.UUID, m.Participant],
 ) -> list[m.Violation]:
-    """Найти и сохранить новые нарушения плательщиков. Строки плательщиков уже заблокированы."""
+    """Находит и сохраняет новые нарушения, приостанавливает нарушителей.
+
+    Строки плательщиков в базе должны быть уже заблокированы.
+    """
     created: list[m.Violation] = []
     for payer_id in sorted(payer_ids, key=str):
         found = _detect(db, payer_id)
@@ -53,6 +55,7 @@ def detect_for_payers(
 
 
 def _detect(db: Session, payer_id: uuid.UUID):
+    """Проверяет все известные узлу транзакции плательщика."""
     raws = list(db.scalars(select(m.Transaction.raw).where(m.Transaction.payer_id == payer_id)))
     if not raws:
         return []
@@ -66,6 +69,7 @@ def _detect(db: Session, payer_id: uuid.UUID):
 
 
 def _save(db: Session, payer_id: uuid.UUID, violation, detected_by) -> tuple[m.Violation, bool]:
+    """Сохраняет нарушение и доказательства. Второе значение показывает, новое ли оно."""
     kind = m.ViolationKind(violation.kind)
     inserted_id = db.scalar(
         insert(m.Violation)
@@ -78,7 +82,8 @@ def _save(db: Session, payer_id: uuid.UUID, violation, detected_by) -> tuple[m.V
         select(m.Violation).where(m.Violation.participant_id == payer_id, m.Violation.kind == kind,
                                   m.Violation.seq == violation.seq)
     )
-    # Доказательства добавляются и к уже известному нарушению (например, третья транзакция с тем же номером).
+    # Для известного нарушения могли появиться новые доказательства, например третий платеж
+    # с тем же номером.
     links = [{"violation_id": row.id, "tx_hash": tx.tx_hash} for tx in violation.evidence]
     db.execute(insert(m.ViolationTransaction).values(links).on_conflict_do_nothing())
     return row, inserted_id is not None

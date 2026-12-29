@@ -1,19 +1,16 @@
-// Прием платежа (docs/05_Клиент.md, раздел 3, шаги 6–7; US-3; этап C8). Новый
-// дизайн — кадры «Получение · read, accepted, repeat, duplicate, invalid».
-// Сканирование кода оплаты → 9 проверок протокола → запись в журнал → только
-// потом «Платёж принят». Повторный код — «Платёж уже принят», отказ проверки —
-// «Платёж отклонён» с причиной простыми словами. Сеть не нужна.
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 import ClientQR
 
+/// Прием платежа: сканирование кода оплаты, проверка и запись в журнал.
 struct AcceptView: View {
     let profile: ParticipantProfile
-    /// «Готово» на экране результата.
+    /// Вызывается кнопкой «Готово» на экране результата.
     var onDone: () -> Void = {}
 
+    /// Чем закончился прием платежа.
     private enum Outcome: Equatable {
         case accepted(IncomingPayment)
         case duplicate(TransactionCode?)
@@ -36,7 +33,7 @@ struct AcceptView: View {
             }
         }
         .animation(Theme.pushTransition, value: outcome)
-        // Вибрация на iPhone: принят — успех, отклонен или уже принят — ошибка.
+        // Разная вибрация для принятого и отклоненного платежа.
         .sensoryFeedback(trigger: outcome) { _, new in
             switch new {
             case .accepted?: return .success
@@ -52,7 +49,7 @@ struct AcceptView: View {
         }
         .onDisappear {
             scanner.stop()
-            // Принятые платежи уходят на узел без нажатия «Синхронизировать» (этап E8).
+            // Принятый платеж сразу отправляется на узел, если есть сеть.
             AppSyncController.shared.entriesChanged()
         }
         .onChange(of: scanner.text) { _, text in
@@ -99,7 +96,7 @@ struct AcceptView: View {
         }
     }
 
-    /// Сумма крупно и таблица «Плательщик / Номер платежа / Принят».
+    /// Сумма, плательщик, номер и время платежа.
     private func details(amount: Int64, payer: String, seq: UInt32, timeLabel: String, time: Int64) -> some View {
         VStack(spacing: 22) {
             Text("+\(Money.format(amount))")
@@ -118,9 +115,11 @@ struct AcceptView: View {
         scanner.start()
     }
 
-    /// Проверки и запись идут на главном потоке: Face ID не нужен, журнал открыт здесь.
+    /// Проверяет платеж по протоколу и записывает его в журнал.
+    ///
+    /// Подпись здесь не нужна, поэтому Face ID не запрашивается и все идет на главном потоке.
     private func accept(_ text: String) {
-        let started = ContinuousClock.now  // замер D2: проверки п. 4.2 и запись в журнал
+        let started = ContinuousClock.now  // для экрана замеров
         do {
             let payment = try AppJournal.receiver(for: profile).accept(qr: text, now: AppJournal.now)
             AppTimings.save(AppTimings.seconds(since: started), for: AppTimings.acceptKey)

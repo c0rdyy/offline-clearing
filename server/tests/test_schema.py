@@ -1,4 +1,4 @@
-"""B2: миграция применяется к пустой базе, ограничения на месте."""
+"""Миграции и ограничения базы данных."""
 
 import hashlib
 import uuid
@@ -29,7 +29,7 @@ def test_reference_data(db):
 
 
 def test_downgrade_and_upgrade_again(database_url):
-    """Миграция обратима и снова применяется к пустой базе."""
+    """Миграции можно отменить и применить снова."""
     engine = create_engine(database_url)
     from alembic import command
     from alembic.config import Config
@@ -42,7 +42,7 @@ def test_downgrade_and_upgrade_again(database_url):
         left = conn.execute(text("SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'alembic_version'")).scalar()
     assert left == 0
     run_migrations(database_url)
-    # Как в docker compose: после миграций владелец заново выдает права приложению.
+    # После миграций владелец схемы заново выдает права приложению.
     from app.cli import grant_app_role
     from conftest import APP_ROLE
 
@@ -92,11 +92,11 @@ def test_transaction_body_hash_unique(db):
     cert = _certificate(db, a)
     _tx(db, a, b, cert, body=b"same body")
     with pytest.raises(IntegrityError):
-        _tx(db, a, b, cert, body=b"same body")  # другая подпись, то же тело
+        _tx(db, a, b, cert, body=b"same body")  # подпись другая, тело то же
 
 
 def test_payer_seq_not_unique(db):
-    """Две транзакции с одним (payer_id, seq) сохраняются как доказательство."""
+    """Транзакции с одинаковым номером сохраняются обе: они доказывают нарушение."""
     a, b = _participant(db), _participant(db)
     cert = _certificate(db, a)
     _tx(db, a, b, cert, seq=1, body=b"first")

@@ -1,4 +1,4 @@
-"""Выдача сертификатов участникам (docs/02_Протокол.md, разделы 2.1 и 3)."""
+"""Выдача сертификатов участникам."""
 
 from __future__ import annotations
 
@@ -14,9 +14,9 @@ from . import node_settings
 
 
 def issue(db: Session, node_key: ec.EllipticCurvePrivateKey, participant: Participant, account: Account) -> Certificate:
-    """Выдать сертификат с пределом cleared_paid + reserved и сроком из настроек.
+    """Выдает сертификат с пределом cleared_paid + reserved и сроком из настроек узла.
 
-    Вызывается внутри транзакции, где счет участника уже заблокирован.
+    Вызывается внутри транзакции, в которой счет участника уже заблокирован.
     """
     now = clock.now_ts()
     serial = db.scalar(select(certificate_serial_seq.next_value()))

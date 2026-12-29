@@ -1,5 +1,6 @@
-// Сетевой модуль и регистрация. Тесты с узлом запускаются, если задан адрес
-// работающего узла и коды регистрации:
+// Регистрация участника. Тесты с работающим узлом выполняются, если заданы его адрес
+// и свежие коды регистрации:
+//
 //   OC_NODE_URL=http://127.0.0.1:8000 OC_REG_CODES=ABCD2345,EFGH6789 swift test
 import Foundation
 import XCTest
@@ -44,7 +45,7 @@ final class RegistrationTests: XCTestCase {
     }
 
     func testValidationBeforeNetwork() async throws {
-        // Адрес, на котором никто не слушает: проверки ввода срабатывают раньше сети.
+        // По этому адресу никто не отвечает, значит ошибки ввода найдены до обращения к сети.
         let client = NodeClient(baseURL: URL(string: "http://127.0.0.1:9")!)
         let keys = DeviceKeyManager(store: InMemorySecretStore(), allowSoftwareKey: true)
         let profiles = ProfileStore(store: InMemorySecretStore())
@@ -97,7 +98,7 @@ final class RegistrationTests: XCTestCase {
         let keys = DeviceKeyManager(store: InMemorySecretStore(), allowSoftwareKey: true)
         let profiles = ProfileStore(store: InMemorySecretStore())
 
-        // Неверный код: ошибка узла, ключ создан и останется для повтора.
+        // Неверный код: узел отказывает, а созданный ключ остается для следующей попытки.
         do {
             _ = try await registerParticipant(client: client, keys: keys, profiles: profiles, name: "Тест",
                                               code: "ZZZZ2222", reserveAmount: 10_000)
@@ -107,7 +108,7 @@ final class RegistrationTests: XCTestCase {
         }
         let key = try XCTUnwrap(try keys.load())
 
-        // Резерв больше счета: insufficient_funds.
+        // Резерв больше суммы на счете.
         do {
             _ = try await registerParticipant(client: client, keys: keys, profiles: profiles, name: "Тест",
                                               code: codes[1], reserveAmount: Int64.max / 2)
@@ -126,7 +127,7 @@ final class RegistrationTests: XCTestCase {
         XCTAssertTrue(cert.signatureValid(nodePublicKey: profile.nodePublicKey))
         XCTAssertEqual(try profiles.load(), profile)
 
-        // Повтор на зарегистрированном устройстве отклоняется до сети.
+        // Повторная регистрация на том же устройстве отклоняется без обращения к сети.
         do {
             _ = try await registerParticipant(client: client, keys: keys, profiles: profiles, name: "Тест",
                                               code: codes[1], reserveAmount: 100)
@@ -135,7 +136,7 @@ final class RegistrationTests: XCTestCase {
             XCTAssertEqual(error as? RegistrationError, .alreadyRegistered)
         }
 
-        // Тот же ключ на другом профиле: узел отвечает key_in_use, код при этом не тратится.
+        // Ключ уже занят другим участником. Код регистрации при этом не расходуется.
         do {
             _ = try await registerParticipant(client: client, keys: keys, profiles: ProfileStore(store: InMemorySecretStore()),
                                               name: "Тест", code: codes[1], reserveAmount: 100)
@@ -144,7 +145,7 @@ final class RegistrationTests: XCTestCase {
             XCTAssertEqual(error.code, "key_in_use")
         }
 
-        // Платеж по выданному сертификату проходит проверку получателя.
+        // Платеж под выданным сертификатом проходит проверку получателя.
         let tx = try createPayment(signer: key, certificate: cert, lastTransaction: nil, payeeId: UUID(),
                                    amount: 5_000, now: max(cert.validFrom, profile.registeredAt))
         _ = try verifyIncoming(code: TransactionCode(transaction: tx, certificate: cert),

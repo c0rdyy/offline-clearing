@@ -1,11 +1,9 @@
-// Хранение журнала в SwiftData (T-14). На iOS файлы базы лежат в отдельной папке
-// с классом защиты complete: без разблокировки устройства они зашифрованы.
-// На macOS классы защиты не действуют, их роль выполняет FileVault.
 #if canImport(SwiftData)
 import Foundation
 import SwiftData
 import ClearingProtocol
 
+/// Запись журнала в базе SwiftData.
 @Model
 public final class JournalEntryModel {
     @Attribute(.unique) public var index: Int64
@@ -36,12 +34,15 @@ public final class JournalEntryModel {
     }
 }
 
-/// Хранилище журнала в SwiftData. Пользуйтесь им из одного потока (в приложении — главного).
+/// Хранит журнал в базе SwiftData.
+///
+/// На iOS файлы базы зашифрованы, пока устройство заблокировано. На macOS данные защищает
+/// FileVault. Использовать хранилище можно только из одного потока.
 public final class SwiftDataJournalStorage: JournalStorage {
     public let container: ModelContainer
     private let context: ModelContext
 
-    /// Журнал в папке Application Support/Journal (на iOS с защитой complete).
+    /// Открывает журнал в папке Application Support/Journal.
     public convenience init() throws {
         let directory = try FileManager.default
             .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -54,7 +55,7 @@ public final class SwiftDataJournalStorage: JournalStorage {
         let configuration = ModelConfiguration("Journal", url: directory.appendingPathComponent("journal.store"))
         try self.init(container: ModelContainer(for: JournalEntryModel.self, configurations: configuration))
         #if os(iOS)
-        // Файлы, созданные контейнером (store, -wal, -shm), тоже получают complete.
+        // Рядом с базой SwiftData создает служебные файлы, их тоже нужно защитить.
         for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] {
             try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete],
                                                    ofItemAtPath: directory.appendingPathComponent(name).path)
@@ -62,7 +63,7 @@ public final class SwiftDataJournalStorage: JournalStorage {
         #endif
     }
 
-    /// Журнал только в памяти (тесты, превью).
+    /// Создает журнал в памяти для тестов и предпросмотра.
     public static func inMemory() throws -> SwiftDataJournalStorage {
         let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
         return try SwiftDataJournalStorage(container: ModelContainer(for: JournalEntryModel.self,

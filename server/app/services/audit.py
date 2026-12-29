@@ -1,4 +1,4 @@
-"""Журнал действий администратора (T-9, угроза У15)."""
+"""Журнал действий администратора."""
 
 from __future__ import annotations
 
@@ -10,8 +10,11 @@ from ..db.models import AdminAuditLog
 
 
 def record(db: Session, admin_id: uuid.UUID | None, action: str, **details) -> None:
-    """Добавить запись в журнал. Вызывается внутри транзакции самой операции,
-    поэтому запись появляется только вместе с ее результатом."""
+    """Добавляет запись в журнал.
+
+    Вызывается внутри транзакции самой операции, поэтому запись сохраняется только вместе
+    с ее результатом.
+    """
     db.add(AdminAuditLog(admin_id=admin_id, action=action, details=_jsonable(details)))
 
 

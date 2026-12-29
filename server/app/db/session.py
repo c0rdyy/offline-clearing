@@ -1,4 +1,4 @@
-"""Подключение к PostgreSQL через SQLAlchemy 2 (psycopg 3)."""
+"""Подключение к PostgreSQL."""
 
 from __future__ import annotations
 
@@ -15,11 +15,11 @@ def make_engine(url: str, **kwargs) -> Engine:
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:
-    # expire_on_commit=False: объекты остаются читаемыми после фиксации транзакции.
+    # Иначе после фиксации транзакции каждое обращение к объекту вызывало бы новый запрос.
     return sessionmaker(engine, expire_on_commit=False)
 
 
 def get_db(request: Request) -> Iterator[Session]:
-    """Сессия на запрос. Сервисы сами открывают транзакцию через session.begin()."""
+    """Открывает сессию на время запроса. Транзакции начинают сами сервисы."""
     with request.app.state.session_factory() as session:
         yield session

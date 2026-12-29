@@ -1,5 +1,5 @@
-// Модуль протокола на Swift против эталона на Python: те же векторы, что
-// и в protocol/tests/test_vectors.py (T-3, этап C1).
+// Проверка модуля протокола на общих векторах. На тех же векторах проверяется реализация
+// на Python: protocol/tests/test_vectors.py.
 import Foundation
 import XCTest
 @testable import ClearingProtocol
@@ -106,7 +106,7 @@ final class VectorTests: XCTestCase {
             XCTAssertEqual(code.name, p["name"] as? String)
             XCTAssertEqual(code.shortCode, p["short_code"] as? String)
             XCTAssertEqual(try code.toBytes().hex, p["bytes"] as? String)
-            // Обратно: тот же QR-текст, что у эталона.
+            // Обратное преобразование дает тот же текст QR-кода.
             XCTAssertEqual(try PayeeCode(payeeId: code.payeeId, name: code.name).toQR(), p["qr"] as? String)
         }
 
@@ -163,14 +163,14 @@ final class VectorTests: XCTestCase {
                 XCTAssertThrowsError(try pay(), name) { XCTAssertEqual(($0 as? PaymentError)?.code.rawValue, error, name) }
                 continue
             }
-            // Подпись случайна, как в Secure Enclave: сравниваются тело и проверка подписи.
+            // Подпись каждый раз разная, поэтому сравниваются тело и результат проверки подписи.
             let expected = c.dict("expected")
             let tx = try pay()
             XCTAssertEqual(try tx.body().hex, expected["body"] as? String, name)
             XCTAssertTrue(ProtocolCrypto.isLowS(tx.signature), name)
             XCTAssertTrue(ProtocolCrypto.verify(publicKey: cert.publicKey, message: try tx.body(),
                                                 signature: tx.signature), name)
-            // Подпись эталона над тем же телом тоже проходит.
+            // Подпись из вектора для того же тела тоже верна.
             XCTAssertTrue(ProtocolCrypto.verify(publicKey: cert.publicKey, message: try tx.body(),
                                                 signature: hex(expected["signature"])), name)
         }
@@ -198,7 +198,7 @@ final class VectorTests: XCTestCase {
         }
     }
 
-    // MARK: node.json (клиенту нужны только цепочки журнала)
+    // MARK: node.json
 
     func testJournalChains() throws {
         let data = try Vectors.load("node.json")

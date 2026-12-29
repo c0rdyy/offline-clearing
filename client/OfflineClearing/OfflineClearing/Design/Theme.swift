@@ -1,77 +1,77 @@
-// Основа нового дизайна (docs/12_Новый_дизайн.md, шаг 1): цвета, шрифт Inter,
-// размеры и длительности переходов из макета Figma «Offline Clearing / Интерфейс»,
-// кадр «00 / Палитра и компоненты». Макет светлый; темная тема не рисовалась.
 import SwiftUI
 import CoreText
 
+/// Оформление приложения: цвета, шрифты, размеры и анимации переходов.
+///
+/// Тема только светлая.
 enum Theme {
     // MARK: Цвета палитры
 
-    /// Основной #3040DF: кнопки действий, ссылки, выбранная вкладка.
+    /// Основной цвет: кнопки действий, ссылки, выбранная вкладка.
     static let primary = Color(hex: 0x3040DF)
-    /// Текст #13151F; им же залита кнопка «Оплатить».
+    /// Основной текст и фон темной кнопки.
     static let text = Color(hex: 0x13151F)
-    /// Подписи #63697C.
+    /// Второстепенный текст и подписи.
     static let secondary = Color(hex: 0x63697C)
-    /// Поверхность #F4F5F9: карточки, круглые кнопки, фон строк-иконок.
+    /// Фон карточек, круглых кнопок и значков.
     static let surface = Color(hex: 0xF4F5F9)
-    /// «В очереди» #935400: запись на устройстве.
+    /// Запись еще не отправлена на узел.
     static let queued = Color(hex: 0x935400)
-    /// «Исполнено» #087751: исполненные записи, поступления, успех.
+    /// Исполненная запись, поступление, успешный результат.
     static let done = Color(hex: 0x087751)
-    /// «Ошибка» #AF3527.
+    /// Ошибка.
     static let error = Color(hex: 0xAF3527)
 
-    // MARK: Производные цвета из кадров
+    // MARK: Дополнительные цвета
 
-    /// Светлый основной #E9EBFF: кнопка «Получить», капсула «На сервере».
+    /// Светлый вариант основного цвета: кнопка «Получить», статус «На сервере».
     static let primarySoft = Color(hex: 0xE9EBFF)
-    /// Текст на светлом основном #26276D (кнопка «Получить»).
+    /// Текст на светлом варианте основного цвета.
     static let onPrimarySoft = Color(hex: 0x26276D)
-    /// Фон аватара с инициалами #DFDFFF и его текст #2F3061.
+    /// Фон и текст круга с инициалами.
     static let avatar = Color(hex: 0xDFDFFF)
     static let onAvatar = Color(hex: 0x2F3061)
-    /// Светлый «Исполнено» #E1F7ED: поступления, «штамп» успеха, плашка проверки.
+    /// Светлый фон для успешного результата и поступлений.
     static let doneSoft = Color(hex: 0xE1F7ED)
-    /// Светлый «В очереди» #FFF1D8: капсула «На устройстве».
+    /// Светлый фон для статуса «На устройстве».
     static let queuedSoft = Color(hex: 0xFFF1D8)
-    /// Светлый «Ошибка» #FEEFEA: штамп ошибки и кнопка «Сбросить регистрацию».
+    /// Светлый фон для ошибок и опасных действий.
     static let errorSoft = Color(hex: 0xFEEFEA)
-    /// Выбранный пункт боковой панели Mac #E1E5FF.
+    /// Выбранный пункт боковой панели на Mac.
     static let sidebarSelection = Color(hex: 0xE1E5FF)
-    /// Линии и рамки #E6E9F1.
+    /// Линии и рамки.
     static let line = Color(hex: 0xE6E9F1)
 
     // MARK: Размеры
 
-    /// Поля экрана по краям (20 pt в кадрах iPhone).
+    /// Отступ содержимого от краев экрана.
     static let screenPadding: CGFloat = 20
 
-    // MARK: Сетка Mac (кадры раздела «06 macOS»)
+    // MARK: Сетка Mac
 
-    /// Поле страницы: 20 на iPhone; на Mac 46 от боковой панели, как в кадрах (x 300 при панели 254).
+    /// Отступ страницы от края экрана или от боковой панели на Mac.
     #if os(macOS)
     static let pagePadding: CGFloat = 46
     #else
     static let pagePadding: CGFloat = 20
     #endif
-    /// Отступ шапки экрана сверху: 8 на iPhone, 28 на Mac.
+    /// Отступ шапки от верхнего края.
     #if os(macOS)
     static let headerTop: CGFloat = 28
     #else
     static let headerTop: CGFloat = 8
     #endif
-    /// Колонки Mac: левая 441, промежуток 54, правая 396, вместе 891.
+    /// Ширина левой колонки, промежутка, правой колонки и всей страницы.
     static let macColumn: CGFloat = 441
     static let macGap: CGFloat = 54
     static let macSide: CGFloat = 396
     static let macWidth: CGFloat = 891
-    /// От шапки до содержимого на Mac (в кадрах от заголовка до карточки остатка около 40).
+    /// Расстояние от шапки до содержимого.
     static let macTitleGap: CGFloat = 36
-    /// Высота страницы Mac: шапка, отступ и панель 632 из кадров.
+    /// Высота страницы вместе с шапкой.
     static let macPageHeight: CGFloat = headerTop + 40 + macTitleGap + 632
 
-    /// Отступ первого блока под шапкой: на iPhone свой в каждом кадре, на Mac один для всех.
+    /// Отступ первого блока под шапкой. На iPhone его задает экран, на Mac он общий.
     static func pageTop(_ phone: CGFloat) -> CGFloat {
         #if os(macOS)
         return macTitleGap
@@ -79,14 +79,14 @@ enum Theme {
         return phone
         #endif
     }
-    /// Высота и скругление кнопок действий (56 / 16).
+    /// Высота и скругление кнопок действий.
     static let buttonHeight: CGFloat = 56
     static let buttonRadius: CGFloat = 16
-    /// Скругление карточек-таблиц (18) и синей карточки остатка (24).
+    /// Скругление обычных карточек и карточки остатка.
     static let cardRadius: CGFloat = 18
     static let balanceRadius: CGFloat = 24
 
-    // MARK: Переходы (подпись в кадре палитры)
+    // MARK: Переходы
 
     static let tabTransition = Animation.easeInOut(duration: 0.16)
     static let pushTransition = Animation.easeInOut(duration: 0.28)
@@ -96,7 +96,7 @@ enum Theme {
 // MARK: - Шрифт
 
 extension Theme {
-    /// Начертания Inter, которые есть в макете (Regular и Bold) и запасные.
+    /// Начертания шрифта Inter и соответствующие им системные.
     enum Weight {
         case regular, medium, semibold, bold
 
@@ -119,9 +119,9 @@ extension Theme {
         }
     }
 
-    /// Inter нужного кегля. Если файлов Inter нет в приложении (папка Design/Fonts),
-    /// берется системный шрифт того же кегля и насыщенности, так что сборка
-    /// и экраны работают и без файлов шрифта.
+    /// Возвращает шрифт Inter нужного размера и начертания.
+    ///
+    /// Если файлов Inter нет в сборке, используется системный шрифт того же размера.
     static func font(_ size: CGFloat, _ weight: Weight = .regular,
                      relativeTo style: Font.TextStyle = .body) -> Font {
         if FontRegistry.available.contains(weight.fileName) {
@@ -130,37 +130,39 @@ extension Theme {
         return .system(size: size, weight: weight.system)
     }
 
-    // Стили текста из макета (кегль, насыщенность, трекинг).
-    /// Крупная сумма на карточке остатка: 46, Bold, −1,84.
+    // MARK: Стили текста
+
+    /// Сумма на карточке остатка.
     static let amountHero = (font: font(46, .bold, relativeTo: .largeTitle), tracking: CGFloat(-1.84))
-    /// Сумма на экранах результата: 40, Bold, −1,6.
+    /// Сумма на экране результата.
     static let amountLarge = (font: font(40, .bold, relativeTo: .largeTitle), tracking: CGFloat(-1.6))
-    /// Заголовок вкладки («Журнал», «Профиль»): 31, Bold, −1,24.
+    /// Заголовок вкладки.
     static let screenTitle = (font: font(31, .bold, relativeTo: .largeTitle), tracking: CGFloat(-1.24))
-    /// Заголовок экрана результата («Платеж принят»): 29, Bold, −1,16.
+    /// Заголовок экрана результата.
     static let resultTitle = (font: font(29, .bold, relativeTo: .title), tracking: CGFloat(-1.16))
-    /// Заголовок раздела («Журнал» на главном): 23, Bold.
+    /// Заголовок раздела внутри экрана.
     static let sectionTitle = (font: font(23, .bold, relativeTo: .title2), tracking: CGFloat(-0.51))
-    /// Заголовок в шапке вложенного экрана: 18, Bold.
+    /// Заголовок в шапке вложенного экрана.
     static let navTitle = (font: font(18, .bold, relativeTo: .headline), tracking: CGFloat(-0.4))
-    /// Основной текст и подписи кнопок: 16.
+    /// Основной текст и подписи кнопок.
     static let body = font(16)
     static let bodyBold = font(16, .bold)
-    /// Строки таблиц: 15.
+    /// Строки таблиц.
     static let row = font(15)
     static let rowBold = font(15, .bold, relativeTo: .subheadline)
-    /// Подписи: 13 и 14; капсулы статусов и вкладки: 12.
+    /// Мелкие подписи, статусы и названия вкладок.
     static let caption = font(13, relativeTo: .caption)
     static let captionBold = font(13, .bold, relativeTo: .caption)
     static let footnote = font(14, relativeTo: .footnote)
     static let small = font(12, relativeTo: .caption2)
     static let smallBold = font(12, .bold, relativeTo: .caption2)
-    /// Сумма в строке журнала: 17, Bold.
+    /// Сумма в строке журнала.
     static let amountRow = font(17, .bold, relativeTo: .headline)
 }
 
-/// Регистрирует файлы Inter из пакета приложения один раз при запуске.
-/// Регистрация из кода работает и на iOS, и на macOS без ключей в Info.plist.
+/// Регистрирует файлы шрифта Inter один раз при запуске.
+///
+/// Регистрация из кода одинаково работает на iOS и macOS и не требует настроек в Info.plist.
 enum FontRegistry {
     static let available: Set<String> = {
         var found: Set<String> = []
@@ -182,14 +184,14 @@ enum FontRegistry {
 }
 
 extension View {
-    /// Текст в стиле макета: шрифт и трекинг одной строкой.
+    /// Применяет стиль текста: шрифт и межбуквенное расстояние.
     func textStyle(_ style: (font: Font, tracking: CGFloat)) -> some View {
         font(style.font).tracking(style.tracking)
     }
 }
 
 extension Color {
-    /// Цвет из шестнадцатеричного значения макета, например 0x3040DF.
+    /// Создает цвет из числа, например `0x3040DF`.
     init(hex: UInt32, opacity: Double = 1) {
         self.init(.sRGB,
                   red: Double((hex >> 16) & 0xFF) / 255,

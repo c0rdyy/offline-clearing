@@ -1,18 +1,18 @@
-"""Квитанция синхронизации (docs/07_Архитектура.md, раздел 5).
+"""Квитанция узла о приеме журнала.
 
-Узел подписывает своим ключом факт приема журнала. Клиент хранит квитанцию
-как доказательство того, что узел принял записи до указанного номера.
+Узел подписывает квитанцию своим ключом. Клиент хранит ее как доказательство того, что узел
+принял записи до указанного номера.
 
-Двоичный формат (130 байт, big-endian):
+Двоичный формат, 130 байт, числа старшим байтом вперед:
 
 | Поле | Байт | Содержание |
 |---|---|---|
-| version | 1 | Версия формата, сейчас 1 |
-| kind | 1 | Тип записи: 0x52 ('R'), чтобы подпись квитанции нельзя было выдать за подпись другой записи |
+| version | 1 | Версия формата |
+| kind | 1 | Вид записи 0x52, чтобы подпись нельзя было выдать за подпись другой записи |
 | participant_id | 16 | Участник, приславший журнал |
-| entry_count | 8 | Число принятых записей журнала: номер последней принятой + 1 (0 — записей нет) |
-| last_entry_hash | 32 | entry_hash последней принятой записи (32 нуля, если записей нет) |
-| issued_at | 8 | Время выдачи квитанции |
+| entry_count | 8 | Сколько записей журнала принято |
+| last_entry_hash | 32 | Хеш последней принятой записи, нули при пустом журнале |
+| issued_at | 8 | Время выдачи |
 | signature | 64 | Подпись узла r‖s над предыдущими полями |
 """
 
@@ -35,6 +35,8 @@ RECEIPT_SIZE = RECEIPT_BODY_SIZE + crypto.SIGNATURE_SIZE  # 130
 
 @dataclass(frozen=True)
 class SyncReceipt:
+    """Квитанция узла о приеме журнала."""
+
     participant_id: uuid.UUID
     entry_count: int
     last_entry_hash: bytes
@@ -44,9 +46,11 @@ class SyncReceipt:
 
     @property
     def accepted_up_to_index(self) -> int | None:
+        """Номер последней принятой записи или None, если узел еще ничего не принял."""
         return self.entry_count - 1 if self.entry_count else None
 
     def body(self) -> bytes:
+        """Возвращает поля, которые подписывает узел."""
         for name, value in (("entry_count", self.entry_count), ("issued_at", self.issued_at)):
             if not isinstance(value, int) or not 0 <= value <= MAX_INT64:
                 raise FormatError(f"{name} должно быть целым от 0 до 2^63 − 1")
@@ -69,10 +73,12 @@ class SyncReceipt:
 
 
 def sign_receipt(node_key: ec.EllipticCurvePrivateKey, receipt: SyncReceipt, *, deterministic: bool = False) -> SyncReceipt:
+    """Подписывает квитанцию ключом узла."""
     return replace(receipt, signature=crypto.sign(node_key, receipt.body(), deterministic=deterministic))
 
 
 def receipt_signature_valid(receipt: SyncReceipt, node_public_key: bytes) -> bool:
+    """Проверяет подпись узла на квитанции."""
     try:
         body = receipt.body()
     except FormatError:

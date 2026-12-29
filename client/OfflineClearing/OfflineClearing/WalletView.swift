@@ -1,33 +1,31 @@
-// «Кошелёк», главный экран (docs/05_Клиент.md, раздел 2; US-5; этап C9; новый дизайн —
-// docs/12, шаг 3, кадры «Кошелёк · home», «Оплата · expired», «macOS · mac»).
-// Остаток лимита на синей карточке, «Оплатить» и «Получить», карточка синхронизации
-// и последние записи журнала. Без ключа синхронизации — предложение «Включить
-// автосинхронизацию» (этап E6). Ошибка, которая требует человека, — красная плашка
-// с повтором (этап E8). При запуске — предложение показать код незавершенной оплаты (US-4).
 import SwiftUI
 import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
-/// Куда ведут кнопки «Кошелька» внутри его стека навигации.
+/// Экраны, которые открываются с главного экрана.
 enum WalletRoute: Hashable {
     case pay, receive, sync
     case detail(Int64)
 }
 
+/// Главный экран: остаток для оплаты без сети, основные действия и последние записи журнала.
+///
+/// При запуске предлагает показать код незавершенной оплаты.
 struct WalletView: View {
     @Binding var profile: ParticipantProfile?
-    /// Переход в другой раздел: «Все записи» — журнал, аватар — профиль.
+    /// Открывает другой раздел приложения.
     var open: (AppSection) -> Void = { _ in }
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var summary: AccountSummary?
     @State private var summaryError = ""
     @State private var recent: [JournalItem] = []
-    /// Ключ синхронизации привязан и есть на устройстве: предложение включения не нужно.
+    /// Есть ли на устройстве ключ синхронизации. Если его нет, предлагается включить
+    /// автосинхронизацию.
     @State private var autoSyncEnabled = true
     @State private var route: WalletRoute?
-    /// Незавершенная оплата при запуске (US-4).
+    /// Незавершенная оплата, найденная при запуске.
     @State private var pending: OutgoingPayment?
     @State private var askPending = false
     @State private var checkedPending = false
@@ -49,15 +47,14 @@ struct WalletView: View {
                     checkPending()
                 }
                 .onChange(of: profile) { reload() }
-                // Приложение могло запуститься в фоне на заблокированном iPhone (этап E9): тогда
-                // журнал не читался. После разблокировки прочитать его заново.
+                // Если приложение запустилось в фоне на заблокированном iPhone, журнал прочитать
+                // не удалось. Читаем его снова после разблокировки.
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { reload() }
                 }
-                // На macOS при возврате с экрана оплаты onAppear не вызывается снова:
-                // сводку пересчитываем по уведомлению об изменении журнала.
+                // На macOS onAppear не вызывается при возврате с экрана оплаты, поэтому остаток
+                // обновляется по уведомлению об изменении журнала.
                 .onReceive(NotificationCenter.default.publisher(for: .journalChanged)) { _ in reload() }
-                // Незавершённая оплата (кадр «pending»): лист снизу поверх кошелька.
                 .sheet(isPresented: $askPending) {
                     PendingPaymentSheet(payment: pending) {
                         askPending = false
@@ -124,7 +121,7 @@ struct WalletView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    /// Аватар с именем слева и состояние сети справа.
+    /// Имя участника и состояние сети.
     private func header(_ profile: ParticipantProfile) -> some View {
         HStack(spacing: 12) {
             Button { open(.profile) } label: {
@@ -144,7 +141,7 @@ struct WalletView: View {
         .frame(height: 42)
     }
 
-    /// Последние три записи без капсул статуса, как в макете.
+    /// Последние записи журнала.
     @ViewBuilder
     private var recentList: some View {
         if recent.isEmpty {
@@ -230,7 +227,7 @@ struct WalletView: View {
 
     // MARK: Общие части
 
-    /// «Без сети» или «В сети» (состояние последней попытки связи с узлом).
+    /// Состояние связи с узлом.
     private var networkLabel: some View {
         let connection = sync.connection
         let text: String
@@ -269,7 +266,7 @@ struct WalletView: View {
             .buttonStyle(.action(.soft))
     }
 
-    /// Ошибка, которая требует человека: журнал не совпадает, участник приостановлен.
+    /// Ошибка, которую может устранить только человек, например приостановка участника.
     @ViewBuilder
     private var attention: some View {
         if let message = sync.state.attention {
@@ -285,7 +282,7 @@ struct WalletView: View {
         }
     }
 
-    /// Карточка «Синхронизация»: когда была последняя и сколько записей ждут отправки.
+    /// Время последней синхронизации и число неотправленных записей.
     private var syncCard: some View {
         Button { route = .sync } label: {
             HStack(spacing: 17) {
@@ -312,11 +309,11 @@ struct WalletView: View {
         .buttonStyle(.plain)
     }
 
-    /// «В 09:00 · 1 запись в очереди», «Нужен новый сертификат», «Синхронизация…».
+    /// Короткое описание состояния синхронизации.
     private var syncSubtitle: String {
         if sync.state.running { return "Синхронизация…" }
         if expired { return "Нужен новый сертификат" }
-        // Подписанная оплата, код которой получатель ещё не принял (кадр «later»).
+        // Оплата подписана, но ее код еще не показан получателю.
         if pending != nil { return "Оплата ждёт показа кода" }
         var parts: [String] = []
         if let at = summary?.lastSyncAt {
@@ -360,7 +357,7 @@ struct WalletView: View {
         }
     }
 
-    /// При запуске: если оплата подписана, но получатель её не принял, предложить её код.
+    /// Один раз за запуск предлагает показать код подписанной, но не завершенной оплаты.
     private func checkPending() {
         guard !checkedPending else { return }
         checkedPending = true
@@ -370,8 +367,7 @@ struct WalletView: View {
     }
 }
 
-/// Лист «Незавершённая оплата» (кадр «Оплата · pending»): значок QR, пояснение,
-/// «Показать код» и «Позже». Повторный показ кода лимит не уменьшает.
+/// Окно с предложением показать код незавершенной оплаты. Остаток при этом не меняется.
 private struct PendingPaymentSheet: View {
     let payment: OutgoingPayment?
     var show: () -> Void

@@ -1,7 +1,9 @@
-# Узел синхронизации и клиринга: postgres, migrate, api, scheduler, nginx.
+# Узел: база данных, миграции, приложение, планировщик клиринга и Nginx.
+#
 #   cd deploy && ./gen-secrets.sh && docker compose up --build -d
 #   docker compose exec api python -m app.cli create-admin admin
-#   docker compose exec api python -m app.seed          (тестовые данные)
+#   docker compose exec api python -m app.seed          (данные для демонстрации)
+#
 # Веб-интерфейс администратора: https://localhost/admin/
 name: offline-clearing
 
@@ -18,7 +20,7 @@ services:
       POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password
     secrets: [db_owner_password, db_password]
     volumes:
-      # Том с базой размещается на разделе, зашифрованном LUKS (см. deploy/README.md).
+      # Каталог с базой должен лежать на зашифрованном разделе, см. deploy/README.md.
       - pgdata:/var/lib/postgresql/data
       - ./postgres/10-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
     healthcheck:
@@ -41,17 +43,17 @@ services:
   api:
     <<: *api-image
     environment:
-      DB_USER: clearing_app                          # минимальные права: DELETE только в challenges, без изменения схемы
+      DB_USER: clearing_app                          # учетная запись с минимальными правами
       COOKIE_SECURE: "1"
       NODE_TZ: &node-tz Europe/Moscow                # часовой пояс расписания клиринга
     secrets: [db_password, node_key.pem, jwt_secret]
-    expose: ["8000"]                                 # наружу только через nginx
+    expose: ["8000"]                                 # снаружи доступен только через Nginx
     depends_on:
       migrate: { condition: service_completed_successfully }
     restart: unless-stopped
 
-  # Клиринг по расписанию и очистка вызовов (docs/10, п. 4.1). Ровно один экземпляр;
-  # расписание задается в /admin/settings, по умолчанию выключено.
+  # Проводит клиринг по расписанию и удаляет старые вызовы. Расписание задает администратор
+  # на странице настроек.
   scheduler:
     <<: *api-image
     command: ["python", "-m", "app.scheduler"]

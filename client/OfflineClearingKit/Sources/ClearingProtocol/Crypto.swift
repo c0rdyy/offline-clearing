@@ -1,11 +1,3 @@
-// Криптографические примитивы протокола (docs/02_Протокол.md, раздел 1).
-//
-// - ECDSA на кривой P-256 с SHA-256, подпись r‖s (64 байта), как ее отдает CryptoKit.
-// - Открытый ключ: 65 байт, несжатая точка X9.63 (0x04 ‖ X ‖ Y).
-// - Подпись с малым s: s ≤ n/2. CryptoKit и Secure Enclave малый s не гарантируют,
-//   поэтому собственная подпись нормализуется (normalizeLowS), а проверка
-//   отклоняет подписи с большим s. Иначе из (r, s) любой получил бы вторую
-//   верную подпись (r, n − s) и второй tx_hash той же транзакции.
 import Foundation
 #if canImport(CryptoKit)
 import CryptoKit
@@ -13,14 +5,23 @@ import CryptoKit
 import Crypto
 #endif
 
+/// Криптография протокола: ECDSA на кривой P-256 с SHA-256 (docs/02_Протокол.md, раздел 1).
+///
+/// Подпись хранится как пара чисел r‖s, всего 64 байта, открытый ключ как несжатая точка
+/// X9.63, 65 байт.
+///
+/// Протокол принимает только подписи с малым s, то есть s ≤ n/2. Иначе из подписи (r, s)
+/// любой мог бы получить вторую верную подпись (r, n − s), и у одной транзакции появились бы
+/// два разных хеша. CryptoKit и Secure Enclave малый s не гарантируют, поэтому свои подписи
+/// нужно приводить к нему через `normalizeLowS(_:)`.
 public enum ProtocolCrypto {
     public static let publicKeySize = 65
     public static let signatureSize = 64
     public static let hashSize = 32
 
-    /// Порядок группы точек P-256.
+    /// Порядок n группы точек P-256.
     public static let curveOrder = Data(hex: "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")!
-    /// ⌊n/2⌋.
+    /// Половина порядка: наибольшее допустимое s.
     public static let halfOrder = Data(hex: "7fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a8")!
 
     public static func sha256(_ data: Data) -> Data {
@@ -29,7 +30,7 @@ public enum ProtocolCrypto {
 
     // MARK: Ключи
 
-    /// Разбор 65 байт X9.63 с проверкой, что точка лежит на кривой.
+    /// Разбирает открытый ключ. Возвращает `nil`, если точка не лежит на кривой.
     public static func loadPublicKey(_ data: Data) -> P256.Signing.PublicKey? {
         guard data.count == publicKeySize, data.first == 0x04 else { return nil }
         return try? P256.Signing.PublicKey(x963Representation: data)
@@ -37,13 +38,13 @@ public enum ProtocolCrypto {
 
     // MARK: Формат подписи
 
-    /// s подписи r‖s не больше n/2.
+    /// Проверяет, что в подписи малый s.
     public static func isLowS(_ signature: Data) -> Bool {
         guard signature.count == signatureSize else { return false }
         return compare(signature.suffix(32), halfOrder) <= 0
     }
 
-    /// Привести подпись r‖s к форме с s ≤ n/2 (для подписей из CryptoKit и Secure Enclave).
+    /// Приводит подпись к форме с малым s.
     public static func normalizeLowS(_ signature: Data) -> Data {
         precondition(signature.count == signatureSize, "подпись должна занимать 64 байта (r‖s)")
         let r = signature.prefix(32)
@@ -52,13 +53,13 @@ public enum ProtocolCrypto {
         return Data(r) + subtract(curveOrder, s)
     }
 
-    /// r‖s → DER.
+    /// Переводит подпись из r‖s в DER.
     public static func rawToDER(_ signature: Data) throws -> Data {
         guard signature.count == signatureSize else { throw FormatError("подпись должна занимать 64 байта (r‖s)") }
         return try P256.Signing.ECDSASignature(rawRepresentation: signature).derRepresentation
     }
 
-    /// DER → r‖s.
+    /// Переводит подпись из DER в r‖s.
     public static func derToRaw(_ der: Data) throws -> Data {
         guard let signature = try? P256.Signing.ECDSASignature(derRepresentation: der) else {
             throw FormatError("подпись DER повреждена")
@@ -72,18 +73,18 @@ public enum ProtocolCrypto {
 
     // MARK: Подпись и проверка
 
-    /// Подписать программным ключом и вернуть r‖s с малым s.
-    /// Для Secure Enclave то же делает криптомодуль приложения (этап C2).
+    /// Подписывает сообщение программным ключом. Возвращает r‖s с малым s.
     public static func sign(_ message: Data, with key: P256.Signing.PrivateKey) throws -> Data {
         normalizeLowS(try key.signature(for: message).rawRepresentation)
     }
 
-    /// Проверить подпись r‖s. Подписи с большим s и неверного формата отклоняются.
+    /// Проверяет подпись r‖s. Подпись с большим s считается неверной.
     public static func verify(publicKey: Data, message: Data, signature: Data) -> Bool {
         guard let key = loadPublicKey(publicKey) else { return false }
         return verify(publicKey: key, message: message, signature: signature)
     }
 
+    /// Проверяет подпись r‖s уже разобранным открытым ключом.
     public static func verify(publicKey: P256.Signing.PublicKey, message: Data, signature: Data) -> Bool {
         guard signature.count == signatureSize else { return false }
         let r = signature.prefix(32), s = signature.suffix(32)
@@ -92,15 +93,15 @@ public enum ProtocolCrypto {
         return publicKey.isValidSignature(sig, for: message)
     }
 
-    // MARK: Арифметика 256-битных чисел big-endian
+    // MARK: Арифметика 256-битных чисел
 
-    /// −1, 0 или 1, как у сравнения a и b (оба по 32 байта).
+    /// Сравнивает два числа по 32 байта. Возвращает −1, 0 или 1.
     static func compare(_ a: Data, _ b: Data) -> Int {
         for (x, y) in zip(a, b) where x != y { return x < y ? -1 : 1 }
         return 0
     }
 
-    /// a − b при a ≥ b (оба по 32 байта).
+    /// Вычисляет a − b. Число a должно быть не меньше b.
     static func subtract(_ a: Data, _ b: Data) -> Data {
         let x = [UInt8](a), y = [UInt8](b)
         var out = [UInt8](repeating: 0, count: 32)
@@ -116,6 +117,6 @@ public enum ProtocolCrypto {
 
     static func isZero(_ a: Data) -> Bool { a.allSatisfy { $0 == 0 } }
 
-    /// 0 < v < n.
+    /// Проверяет, что 0 < v < n.
     static func inRange(_ v: Data) -> Bool { !isZero(v) && compare(v, curveOrder) < 0 }
 }

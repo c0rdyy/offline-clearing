@@ -1,4 +1,4 @@
-"""Проверки получателя, п. 4.2 протокола: по тесту на каждую из 9 проверок."""
+"""Проверки получателя (docs/02_Протокол.md, п. 4.2), отдельный тест на каждую."""
 
 import uuid
 
@@ -27,7 +27,7 @@ def expect(check, code, fn, *args, **kwargs):
     with pytest.raises(Rejected) as exc:
         fn(*args, **kwargs)
     assert (exc.value.check, exc.value.code) == (check, code)
-    assert exc.value.message  # причина для показа пользователю
+    assert exc.value.message  # причина, которую увидит пользователь
     return exc.value
 
 
@@ -74,7 +74,7 @@ def test_check3_certificate_of_other_participant(setup):
     c = world.participant("C")
     tx = a.pay(b, 100)
     expect(3, "certificate_mismatch", receive, world, b, journal, TransactionCode(tx, c.cert))
-    # Тот же участник, но другой номер сертификата.
+    # Участник тот же, но номер сертификата другой.
     newer = world.issue(a.id, a.cert.public_key, a.cert.spend_cap)
     expect(3, "certificate_mismatch", receive, world, b, journal, TransactionCode(tx, newer))
 
@@ -84,7 +84,7 @@ def test_check4_expired_certificate(setup):
     tx = a.pay(b, 100)
     late = a.cert.valid_until + CLOCK_SKEW + 1
     expect(4, "certificate_expired", receive, world, b, journal, TransactionCode(tx, a.cert), now=late)
-    # В пределах допуска на расхождение часов платеж принимается.
+    # Небольшое расхождение часов допускается.
     receive(world, b, journal, TransactionCode(tx, a.cert), now=a.cert.valid_until + CLOCK_SKEW)
 
 
@@ -101,7 +101,7 @@ def test_check5_signature(setup):
     tx = a.pay(b, 100)
     changed = Transaction(**{**tx.__dict__, "amount": 99})
     expect(5, "transaction_signature", receive, world, b, journal, TransactionCode(changed, a.cert))
-    # Подписано чужим ключом.
+    # Транзакция подписана чужим ключом.
     alien = resign(tx, crypto.generate_private_key())
     expect(5, "transaction_signature", receive, world, b, journal, TransactionCode(alien, a.cert))
 
@@ -138,7 +138,7 @@ def test_check9_sequence_not_increasing(setup):
     t2 = a.pay(b, 100)
     journal.record(t2)
     expect(9, "sequence", receive, world, b, journal, TransactionCode(t1, a.cert))
-    # Новая транзакция с тем же номером, что уже принят (повторное расходование у того же получателя).
+    # Другая транзакция с уже принятым номером.
     same_seq = resign(t2, a.key, tx_id=uuid.uuid4())
     expect(9, "sequence", receive, world, b, journal, TransactionCode(same_seq, a.cert))
 
@@ -160,20 +160,20 @@ def test_check9_gap_is_allowed(setup):
     c = world.participant("C")
     t1 = a.pay(b, 100)
     journal.record(t1)
-    a.pay(c, 100)  # seq 2 ушел другому получателю
+    a.pay(c, 100)  # платеж с номером 2 ушел другому получателю
     t3 = a.pay(b, 100)
     receive(world, b, journal, TransactionCode(t3, a.cert))
 
 
 def test_check9_gap_requires_cumulative_growth(setup):
-    """Через пропуск номера накопленная сумма должна вырасти хотя бы на amount + 1 за пропуск."""
+    """При пропуске номера накопленная сумма должна вырасти больше, чем на сумму платежа."""
     world, a, b, journal = setup
     t1 = a.pay(b, 5_000)
     journal.record(t1)
-    # Плательщик пропускает seq 2 и не учитывает первый платеж в cumulative.
+    # Плательщик пропускает номер 2 и не учитывает первый платеж.
     t3 = resign(t1, a.key, tx_id=uuid.uuid4(), seq=3, prev_hash=t1.tx_hash, cumulative=5_000)
     expect(9, "chain_mismatch", receive, world, b, journal, TransactionCode(t3, a.cert))
-    # Рост ровно на amount тоже мало: пропущенный seq 2 стоил хотя бы 1 копейку.
+    # Роста ровно на сумму платежа мало: пропущенный платеж стоил хотя бы 1 копейку.
     t3 = resign(t3, a.key, cumulative=10_000)
     expect(9, "chain_mismatch", receive, world, b, journal, TransactionCode(t3, a.cert))
     receive(world, b, journal, TransactionCode(resign(t3, a.key, cumulative=10_001), a.cert))

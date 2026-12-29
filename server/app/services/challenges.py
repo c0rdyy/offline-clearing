@@ -1,8 +1,7 @@
-"""Одноразовые вызовы и подпись запросов клиента (docs/07_Архитектура.md, раздел 5; угроза У18).
+"""Одноразовые вызовы и проверка подписи запросов.
 
-Клиент подписывает строку nonce ‖ SHA-256(тело HTTP-запроса) своим ключом.
-Номер вызова и подпись передаются в заголовках X-Challenge-Id и X-Signature,
-поэтому подпись покрывает тело запроса целиком, байт в байт.
+Клиент подписывает строку nonce ‖ SHA-256(тело запроса). Подпись покрывает тело целиком,
+а одноразовый nonce не дает отправить тот же запрос повторно.
 """
 
 from __future__ import annotations
@@ -24,10 +23,13 @@ CHALLENGE_TTL = timedelta(minutes=2)
 
 
 class AuthError(ServiceError):
+    """Подпись запроса не принята."""
+
     status_code = 401
 
 
 def create(db: Session) -> Challenge:
+    """Создает вызов с ограниченным сроком действия."""
     with db.begin():
         challenge = Challenge(nonce=secrets.token_bytes(32), expires_at=clock.now_dt() + CHALLENGE_TTL)
         db.add(challenge)
@@ -35,6 +37,7 @@ def create(db: Session) -> Challenge:
 
 
 def signed_message(nonce: bytes, body: bytes) -> bytes:
+    """Возвращает строку, которую должен подписать клиент."""
     return nonce + crypto.sha256(body)
 
 
@@ -42,14 +45,13 @@ def consume(
     db: Session, challenge_id: uuid.UUID, public_key: bytes, body: bytes, signature: bytes,
     *, sync_proof: tuple[bytes, bytes] | None = None,
 ) -> None:
-    """Проверить подпись запроса и погасить вызов.
+    """Проверяет подпись запроса и делает вызов недействительным.
 
-    Вызов гасится в отдельной транзакции до выполнения операции: даже если
-    операция потом откажет, тот же подписанный запрос повторить нельзя.
+    Вызов гасится в отдельной транзакции до выполнения операции. Поэтому подписанный запрос
+    нельзя повторить, даже если сама операция закончится ошибкой.
 
-    sync_proof — пара (открытый ключ синхронизации, подпись из X-Sync-Signature):
-    та же строка nonce ‖ SHA-256(тело), подписанная ключом синхронизации,
-    доказывает, что клиент владеет его закрытой частью (docs/10, раздел 2).
+    sync_proof содержит открытый ключ синхронизации и подпись той же строки этим ключом.
+    Она доказывает, что у клиента есть закрытая часть.
     """
     with db.begin():
         challenge = db.scalar(select(Challenge).where(Challenge.id == challenge_id).with_for_update())

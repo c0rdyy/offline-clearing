@@ -1,4 +1,3 @@
-// Время фоновой синхронизации по расписанию клиринга (docs/10, пп. 3.1, 4.5; этап E9).
 import XCTest
 @testable import ClientNetwork
 
@@ -13,14 +12,14 @@ final class BackgroundSyncPlanTests: XCTestCase {
     }
 
     func testClearingSoonTwoMinutesAfterIt() {
-        // Клиринг через 10 минут: забрать отчет через 12 минут, раньше периодической.
+        // Клиринг через 10 минут, отчет можно забрать через 12. Это раньше обычного промежутка.
         let next = BackgroundSyncPlan.next(now: now, nextClearingAt: nowSeconds + 600, lastSuccessAt: now)
         XCTAssertEqual(next, .init(date: now.addingTimeInterval(720), trigger: .afterClearing))
         XCTAssertEqual(BackgroundSyncPlan.delayUntilClearing(now: now, nextClearingAt: nowSeconds + 600), 720)
     }
 
     func testClearingLaterPeriodicFirst() {
-        // Клиринг через 3 часа: сначала периодическая, к клирингу задача переназначится.
+        // Клиринг только через 3 часа, поэтому сначала обычная синхронизация.
         let next = BackgroundSyncPlan.next(now: now, nextClearingAt: nowSeconds + 10_800, lastSuccessAt: now)
         XCTAssertEqual(next, .init(date: now.addingTimeInterval(1_800), trigger: .background))
         let later = now.addingTimeInterval(10_000)
@@ -29,7 +28,7 @@ final class BackgroundSyncPlanTests: XCTestCase {
     }
 
     func testMissedClearingAsSoonAsPossible() {
-        // Клиринг прошел час назад, а синхронизация была до него: забрать отчет сразу.
+        // Клиринг прошел час назад, синхронизации после него не было. Отчет нужен сразу.
         let clearingAt = nowSeconds - 3_600
         let before = now.addingTimeInterval(-7_200)
         let next = BackgroundSyncPlan.next(now: now, nextClearingAt: clearingAt, lastSuccessAt: before)
@@ -42,7 +41,7 @@ final class BackgroundSyncPlanTests: XCTestCase {
     }
 
     func testClearingCollectedAlreadyPeriodic() {
-        // Синхронизация после клиринга была, а нового времени узел не прислал (расписание выключили).
+        // Синхронизация после клиринга была, но нового времени узел не сообщил.
         let clearingAt = nowSeconds - 3_600
         let next = BackgroundSyncPlan.next(now: now, nextClearingAt: clearingAt, lastSuccessAt: now.addingTimeInterval(-60))
         XCTAssertEqual(next, .init(date: now.addingTimeInterval(1_800), trigger: .background))
@@ -53,7 +52,7 @@ final class BackgroundSyncPlanTests: XCTestCase {
     func testTriggerBeforeCollectTimeIsBackground() {
         XCTAssertEqual(BackgroundSyncPlan.trigger(now: now, nextClearingAt: nowSeconds + 60, lastSuccessAt: nil),
                        .background)
-        // Ровно в момент «клиринг + 2 минуты».
+        // Ровно в момент, когда отчет можно забрать.
         let collect = now.addingTimeInterval(180)
         XCTAssertEqual(BackgroundSyncPlan.trigger(now: collect, nextClearingAt: nowSeconds + 60, lastSuccessAt: now),
                        .afterClearing)

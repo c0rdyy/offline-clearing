@@ -1,6 +1,5 @@
-// Синхронизация (этап C10) против имитации узла: пакеты, обрыв связи после того,
-// как узел сохранил пакет, sync_gap, квитанции, новый сертификат, отчет о клиринге,
-// приостановленный участник. Проверка с настоящим узлом — NodeSyncTests.
+// Синхронизация с имитацией узла: пакеты, потеря ответа, пропуск записей, квитанции,
+// сертификаты и отчет о клиринге. Проверка с настоящим узлом находится в NodeSyncTests.
 import Foundation
 import XCTest
 @testable import ClearingProtocol
@@ -8,19 +7,19 @@ import XCTest
 @testable import ClientJournal
 @testable import ClientNetwork
 
-/// Имитация /sync по правилам server/app/services/sync.py.
+/// Имитация узла. Отвечает по тем же правилам, что server/app/services/sync.py.
 final class FakeNode: SyncTransport {
     let key = SoftwareSigner()
     var entries: [SyncEntry] = []
     var requests: [SyncRequest] = []
     var status = "active"
     var report: ClearingReport?
-    /// Сохранить следующий пакет, но «потерять» ответ.
+    /// Сохранить следующий пакет, но не вернуть ответ.
     var loseNextResponse = false
     var now: Int64 = 1_760_000_000
     var participant: (id: UUID, publicKey: Data, spendCap: Int64)?
     var nextClearingAt: Int64?
-    /// Каким ключом подписан каждый запрос (X-Key).
+    /// Вид ключа, которым подписан каждый запрос.
     var keys: [RequestKey.Kind] = []
     private var serial: UInt32 = 1
 
@@ -100,7 +99,7 @@ final class SyncTests: XCTestCase {
         Synchronizer(transport: node, journal: journal, profiles: profiles, state: state, batchSize: batch)
     }
 
-    /// n исходящих платежей в журнале.
+    /// Записывает в журнал `n` исходящих платежей.
     @discardableResult
     private func pay(_ n: Int) throws -> [OutgoingPayment] {
         let payer = Payer(journal: journal, certificate: cert, state: payerState)
@@ -130,7 +129,7 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(state.load().lastSyncAt, node.now + 100)
         XCTAssertNotNil(state.load().lastReceipt)
 
-        // Повтор без новых записей: пустой пакет с номера 5, квитанция та же.
+        // Без новых записей отправляется пустой пакет, квитанция та же.
         let again = try await synchronizer().run(profile: profile, signer: key)
         XCTAssertEqual(node.requests.last?.fromIndex, 5)
         XCTAssertEqual(node.requests.last?.entries.count, 0)
@@ -148,7 +147,7 @@ final class SyncTests: XCTestCase {
         } catch let error as NodeClientError {
             guard case .transport = error else { return XCTFail("\(error)") }
         }
-        // Узел сохранил 3 записи, устройство об этом не знает.
+        // Узел сохранил 3 записи, но устройство об этом не знает.
         XCTAssertEqual(node.entries.count, 3)
         XCTAssertEqual(try synchronizer().firstUnconfirmedIndex(), 0)
         try pay(1)
@@ -206,15 +205,14 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(outcome.clearedRecords.map(\.index), [0, 1])
         XCTAssertEqual(try journal.records().map(\.status), [.cleared, .cleared, .synced])
         XCTAssertEqual(state.load().knownClearingRunId, 7)
-        // Следующая синхронизация сообщает узлу известный сеанс; тот же отчет не новый.
+        // Узел узнает, какой отчет уже есть на устройстве, и повторно он новым не считается.
         let again = try await synchronizer().run(profile: profile, signer: key)
         XCTAssertEqual(node.requests.last?.knownClearingRunId, 7)
         XCTAssertNil(again.newReport)
         XCTAssertTrue(again.clearedRecords.isEmpty)
     }
 
-    /// Два сеанса клиринга между синхронизациями: отчет последнего сеанса содержит хеши
-    /// всех исполненных с известного сеанса, уведомление — по всем новым записям сразу.
+    /// Между синхронизациями прошло два клиринга: исполненными становятся записи обоих.
     @MainActor
     func testTwoClearingRunsBetweenSyncsNotifyEverythingOnce() async throws {
         let payments = try pay(3)
@@ -224,7 +222,7 @@ final class SyncTests: XCTestCase {
                                      clearedTxHashes: [hashes[0]])
         let first = try await synchronizer().run(profile: profile, signer: key)
         XCTAssertEqual(first.clearedRecords.map(\.index), [0])
-        // Сеансы 8 и 9 прошли без синхронизации; узел отдает отчет 9 с хешами после сеанса 7.
+        // Клиринги 8 и 9 прошли без синхронизации. Отчет о девятом содержит хеши и за восьмой.
         node.report = ClearingReport(runId: 9, finishedAt: node.now + 600, paid: 100, received: 0, net: -100,
                                      transfers: [], balance: 5_000, reserved: 999_700, clearedPaid: 300,
                                      clearedTxHashes: [hashes[0], hashes[1], hashes[2]])
@@ -259,8 +257,7 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(try journal.records().first?.status, .unsynced)
     }
 
-    /// Ключ синхронизации (этап E5): запрос подписан им, а новый сертификат выдан на
-    /// ключ платежей из профиля и все равно принимается. Время следующего клиринга сохраняется.
+    /// Запрос подписан ключом синхронизации, а сертификат по-прежнему выдан на ключ платежей.
     @MainActor
     func testSyncWithSyncKeyKeepsPaymentCertificate() async throws {
         try pay(2)
@@ -275,7 +272,7 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(outcome.nextClearingAt, node.now + 3_600)
         XCTAssertEqual(state.load().nextClearingAt, node.now + 3_600)
 
-        // Ключ платежей, как в MVP; расписание выключили — время пропадает.
+        // Запрос подписан ключом платежей. Расписание выключено, поэтому время клиринга пропадает.
         node.nextClearingAt = nil
         let again = try await synchronizer().run(profile: profile, signer: key)
         XCTAssertEqual(node.keys, [.sync, .payment])
@@ -283,7 +280,7 @@ final class SyncTests: XCTestCase {
         XCTAssertNil(state.load().nextClearingAt)
     }
 
-    /// Сертификат на чужой ключ не сохраняется, каким бы ключом ни был подписан запрос.
+    /// Сертификат на чужой ключ отклоняется при любом ключе запроса.
     @MainActor
     func testCertificateForOtherKeyRejectedWithSyncKey() async throws {
         node.participant = (profile.participantId, SoftwareSigner().publicKey, 1_000_000)
@@ -297,7 +294,7 @@ final class SyncTests: XCTestCase {
     }
 
     func testReportDecodesServerJSON() throws {
-        // Формат server/app/services/reports.py.
+        // Формат ответа задан в server/app/services/reports.py.
         let json = """
         {"run_id": 3, "finished_at": 1760000000, "paid": 15000, "received": 2500, "net": -12500,
          "transfers": [{"debtor_id": "129dfefa-6a32-4e2b-9288-6ce81e2e4721",

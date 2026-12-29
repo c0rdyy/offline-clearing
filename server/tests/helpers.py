@@ -1,4 +1,4 @@
-"""Модель клиентского устройства для тестов узла: ключ, сертификат, журнал, подписанные запросы."""
+"""Устройство участника для тестов узла."""
 
 from __future__ import annotations
 
@@ -18,10 +18,10 @@ def b64(data: bytes) -> str:
 
 def signed_post(client, path: str, payload: dict, key, *, challenge=None, tamper=None, sync_key=None,
                 headers: dict | None = None):
-    """Получить вызов, подписать nonce ‖ SHA-256(тело) и отправить запрос.
+    """Получает вызов, подписывает тело и отправляет запрос.
 
-    sync_key — подписать ту же строку ключом синхронизации (X-Sync-Signature);
-    headers — дополнительные заголовки, например X-Key.
+    sync_key добавляет подпись ключом синхронизации, headers добавляет заголовки, например X-Key.
+    Функция tamper изменяет тело уже после подписи.
     """
     if challenge is None:
         challenge = client.post("/api/v1/challenges").json()
@@ -41,6 +41,8 @@ def signed_post(client, path: str, payload: dict, key, *, challenge=None, tamper
 
 @dataclass(eq=False)
 class Device:
+    """Ключ, сертификат и журнал участника."""
+
     name: str
     key: object = field(default_factory=crypto.generate_private_key)
     participant_id: uuid.UUID | None = None
@@ -48,7 +50,7 @@ class Device:
     node_public_key: bytes | None = None
     sent: list[Transaction] = field(default_factory=list)
     journal: list[JournalEntry] = field(default_factory=list)
-    synced_up_to: int = -1  # последний подтвержденный узлом номер записи
+    synced_up_to: int = -1  # последняя запись, которую подтвердил узел
 
     @property
     def public_key(self) -> bytes:
@@ -116,7 +118,7 @@ def entry_json(entry: JournalEntry) -> dict:
 
 
 def new_participant(app, name: str, deposit: int) -> tuple[uuid.UUID, str]:
-    """Создать участника от имени администратора, вернуть идентификатор и код регистрации."""
+    """Создает участника от имени администратора. Возвращает идентификатор и код регистрации."""
     from app.services import participants
 
     with app.state.session_factory() as session:

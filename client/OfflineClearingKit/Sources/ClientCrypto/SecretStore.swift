@@ -1,19 +1,16 @@
-// Хранилище секретов клиента (docs/05_Клиент.md, раздел 5).
-// В приложении — связка ключей (Keychain) с доступом только на этом устройстве
-// при разблокировке; в тестах — память.
 import Foundation
 #if canImport(Security)
 import Security
 #endif
 
-/// Небольшие записи по имени: ссылка на ключ, сертификат, открытый ключ узла.
+/// Хранилище небольших секретных записей: ссылок на ключи и профиля участника.
 public protocol SecretStore: AnyObject {
     func read(_ account: String) throws -> Data?
     func write(_ data: Data, for account: String) throws
     func delete(_ account: String) throws
 }
 
-/// Хранилище в памяти для тестов и превью.
+/// Хранилище в памяти для тестов и предпросмотра.
 public final class InMemorySecretStore: SecretStore {
     private var items: [String: Data] = [:]
     private let lock = NSLock()
@@ -36,7 +33,7 @@ public final class InMemorySecretStore: SecretStore {
     }
 }
 
-/// Ошибка связки ключей с кодом OSStatus.
+/// Ошибка Keychain с кодом `OSStatus`.
 public struct KeychainError: Error, CustomStringConvertible {
     public let status: Int32
     public let operation: String
@@ -54,8 +51,10 @@ public struct KeychainError: Error, CustomStringConvertible {
 }
 
 #if canImport(Security)
-/// Связка ключей: data protection keychain (и на macOS), WhenUnlockedThisDeviceOnly.
-/// На macOS без App ID в профиле подписи все операции дают -34018.
+/// Хранилище в Keychain. Записи доступны только на этом устройстве, пока оно разблокировано.
+///
+/// На macOS приложение должно быть подписано с App ID, иначе все операции
+/// завершаются ошибкой −34018.
 public final class KeychainStore: SecretStore {
     public let service: String
 

@@ -1,11 +1,10 @@
-// Регистрация по коду оператора (US-1, этап C4). До регистрации форма — главный
-// экран; после — сведения об участнике и сброс регистрации в «Служебном».
 import SwiftUI
 import ClearingProtocol
 import ClientCrypto
 import ClientJournal
 import ClientNetwork
 
+/// Профиль участника, сохраненный на этом устройстве.
 enum AppProfile {
     static let store = ProfileStore(store: KeychainStore())
 
@@ -14,22 +13,25 @@ enum AppProfile {
         return try? store.load()
     }
 
-    /// Результат проверки после установки: nil — еще не проведена, .some(nil) — удалять
-    /// было нечего, .some(текст) — прежняя регистрация удалена.
+    /// Результат проверки после установки.
+    ///
+    /// `nil` означает, что проверка еще не проводилась, `.some(nil)`, что удалять было нечего.
+    /// Иначе здесь текст об удалении прежней регистрации.
     private static var installResult: String??
     private static var installNoticeTaken = false
 
-    /// Один раз за запуск: удалить профиль, оставшийся в Keychain от удаленной
-    /// установки приложения (журнал при удалении пропал). Если журнал или Keychain
-    /// недоступны (iPhone заблокирован при запуске в фоне, этап E9), ничего не удаляется
-    /// и проверка повторяется при следующем обращении к профилю.
+    /// Удаляет профиль, который остался в Keychain от прежней установки приложения.
+    ///
+    /// Журнал при удалении приложения пропадает, поэтому такой профиль использовать нельзя.
+    /// Проверка выполняется один раз за запуск. Если iPhone заблокирован и журнал или Keychain
+    /// недоступны, ничего не удаляется, а проверка повторяется при следующем обращении.
     private static func runInstallCheck() {
         guard installResult == nil else { return }
         do {
             let journalIsEmpty = try AppJournal.journal().lastRecord() == nil
             let removed = try InstallCheck.run(defaults: .standard, journalIsEmpty: journalIsEmpty,
                                                profiles: store, keys: AppKeys.manager)
-            // InstallCheck удаляет и ключ синхронизации: он лежит рядом с ключом платежей.
+            // Вместе с ключом платежей удаляется и ключ синхронизации.
             installResult = .some(removed
                 ? "Приложение было переустановлено, журнал прежней установки не сохранился. "
                     + "Чтобы номера платежей не начались заново, прежняя регистрация удалена. "
@@ -40,7 +42,7 @@ enum AppProfile {
         }
     }
 
-    /// Сообщение проверки после установки для главного экрана; отдается один раз.
+    /// Возвращает сообщение об удалении прежней регистрации. Повторный вызов вернет `nil`.
     static func takeInstallNotice() -> String? {
         runInstallCheck()
         guard !installNoticeTaken, let result = installResult, let message = result else { return nil }
@@ -57,6 +59,7 @@ enum AppProfile {
     }
 }
 
+/// Форма регистрации, а для зарегистрированного участника его данные и сброс регистрации.
 struct RegistrationSection: View {
     @Binding var profile: ParticipantProfile?
 
@@ -154,7 +157,7 @@ struct RegistrationSection: View {
                                                            reserveAmount: amount)
                 profile = result
                 show("", failed: false)
-                // Уведомления об исполнении платежей (этап E10): спросить разрешение сразу.
+                // Разрешение на уведомления запрашивается сразу после регистрации.
                 AppNotifications.shared.profileReady(result)
             } catch {
                 show("\(error)", failed: true)
@@ -165,8 +168,8 @@ struct RegistrationSection: View {
 
     private func reset() {
         do {
-            // Записи прежнего участника после сброса уйдут от имени нового, и узел их
-            // отклонит: входящие платежи и незавершенная оплата пропали бы.
+            // После сброса эти записи ушли бы от имени нового участника, и узел отклонил бы их.
+            // Входящие платежи и незавершенная оплата пропали бы.
             let unsynced = try AppJournal.journal().unsyncedCount()
             if let current = profile, try AppJournal.payer(for: current).pending() != nil {
                 show("Сначала завершите оплату: покажите ее код получателю и нажмите «Готово»", failed: true)

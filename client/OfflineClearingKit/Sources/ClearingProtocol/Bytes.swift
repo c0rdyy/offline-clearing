@@ -1,13 +1,13 @@
-// Вспомогательные функции для двоичных записей: big-endian, UUID, hex, Base64URL.
+// Чтение и запись двоичных данных протокола: числа, UUID, шестнадцатеричные строки, Base64URL.
 import Foundation
 
-/// Версия протокола во всех двоичных записях.
+/// Версия протокола. Записывается в начале каждой двоичной записи.
 public let protocolVersion: UInt8 = 1
 
-/// Наибольшее значение сумм и времени: 2^63 − 1, чтобы помещаться в Int64 и `bigint`.
+/// Наибольшее значение суммы и времени. Оно помещается и в `Int64`, и в `bigint` базы узла.
 public let maxInt64Value = UInt64(Int64.max)
 
-/// Двоичная запись не соответствует формату.
+/// Двоичная запись не соответствует формату протокола.
 public struct FormatError: Error, Equatable, CustomStringConvertible {
     public let message: String
     public init(_ message: String) { self.message = message }
@@ -16,6 +16,7 @@ public struct FormatError: Error, Equatable, CustomStringConvertible {
 
 // MARK: - Запись и чтение big-endian
 
+/// Собирает двоичную запись. Числа записываются старшим байтом вперед.
 struct ByteWriter {
     private(set) var data = Data()
 
@@ -31,7 +32,7 @@ struct ByteWriter {
         withUnsafeBytes(of: value.bigEndian) { data.append(contentsOf: $0) }
     }
 
-    /// Неотрицательное Int64 как 8 байт без знака.
+    /// Записывает неотрицательное число как 8 байт без знака.
     mutating func int64(_ value: Int64, _ name: String) throws {
         guard value >= 0 else { throw FormatError("\(name) должно быть целым от 0 до 2^63 − 1") }
         u64(UInt64(value))
@@ -45,12 +46,13 @@ struct ByteWriter {
     }
 }
 
+/// Читает поля двоичной записи по порядку.
 struct ByteReader {
     private let data: Data
     private var offset: Int
 
     init(_ data: Data) {
-        self.data = Data(data)  // индексы с нуля, даже если data — срез
+        self.data = Data(data)  // у среза Data индексы могут начинаться не с нуля
         self.offset = 0
     }
 
@@ -73,7 +75,7 @@ struct ByteReader {
         bytes(8).reduce(0) { ($0 << 8) | UInt64($1) }
     }
 
-    /// 8 байт без знака, не больше 2^63 − 1.
+    /// Читает 8 байт без знака и проверяет, что число помещается в `Int64`.
     mutating func int64(_ name: String) throws -> Int64 {
         let value = u64()
         guard value <= maxInt64Value else { throw FormatError("\(name) должно быть целым от 0 до 2^63 − 1") }
@@ -86,7 +88,7 @@ struct ByteReader {
 // MARK: - UUID
 
 public extension UUID {
-    /// 16 байт UUID в порядке RFC 4122 (как `uuid.UUID.bytes` в Python).
+    /// 16 байт идентификатора в порядке RFC 4122, как `uuid.UUID.bytes` в Python.
     var bytes: Data {
         withUnsafeBytes(of: uuid) { Data($0) }
     }
@@ -128,11 +130,13 @@ public extension Data {
     }
 }
 
-// MARK: - Base64URL без '=' (только для QR-кодов)
+// MARK: - Base64URL
 
+/// Base64URL без символов `=`. Используется только в QR-кодах.
 public enum Base64URL {
     private static let alphabet = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
+    /// Кодирует данные.
     public static func encode(_ data: Data) -> String {
         data.base64EncodedString()
             .replacingOccurrences(of: "+", with: "-")
@@ -140,6 +144,7 @@ public enum Base64URL {
             .replacingOccurrences(of: "=", with: "")
     }
 
+    /// Декодирует строку. Если в ней есть посторонние символы, бросает `FormatError`.
     public static func decode(_ text: String) throws -> Data {
         var body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         while body.hasSuffix("=") { body.removeLast() }

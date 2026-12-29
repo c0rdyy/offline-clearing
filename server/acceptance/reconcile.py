@@ -1,21 +1,23 @@
-"""Сверка остатков после клиринга с ручным расчетом (этап D1, 06_Требования_MVP.md, критерий 2).
+"""Сверка остатков после клиринга с ручным расчетом.
 
-Ручной расчет по правилам 04_Клиринг.md, раздел 3:
-- paid — сумма исходящих платежей участника в сеансе, received — входящих, net = received − paid;
-- у кредитора (net > 0) свободный остаток balance растет на net;
-- у должника (net < 0) |net| списывается из резерва, затем со свободного остатка,
-  остаток покрывает оператор (задолженность);
-- у всех участников сеанса cleared_paid растет на paid, предел spend_cap = cleared_paid + reserved.
+Правила расчета (docs/04_Клиринг.md, раздел 3):
 
-Для проверки на устройствах (iPhone и Mac):
+- позиция участника равна сумме полученных платежей минус сумма отправленных;
+- положительная позиция зачисляется на свободный остаток;
+- отрицательная списывается из резерва, затем со свободного остатка, а недостающую сумму
+  покрывает оператор;
+- предел трат равен cleared_paid + reserved, где cleared_paid растет на сумму отправленных
+  платежей.
+
+Проверка платежей между устройствами:
 
     python -m acceptance.reconcile snapshot --node https://<адрес> --ca deploy/secrets/ca.crt --out before.json
     ... платежи и синхронизация на устройствах ...
     python -m acceptance.reconcile check --node https://<адрес> --ca deploy/secrets/ca.crt --before before.json \\
         --run-clearing --pay "iPhone>Mac:150" --pay "Mac>iPhone:40" --pay "iPhone>Mac:25,50"
 
-Участники в --pay указываются по имени, как в веб-интерфейсе администратора.
-Пароль администратора спрашивается или берется из OC_ADMIN_PASSWORD.
+Участники в --pay указываются по имени, как в веб-интерфейсе администратора. Пароль
+администратора берется из OC_ADMIN_PASSWORD или запрашивается.
 """
 
 from __future__ import annotations
@@ -33,13 +35,15 @@ from .node import AccountRow, Admin, Http
 
 @dataclass
 class Expected:
+    """Ожидаемое состояние счета после клиринга."""
+
     paid: int
     received: int
     net: int
     balance: int
     reserved: int
     cleared_paid: int
-    operator: int = 0  # покрыто оператором
+    operator: int = 0  # сколько покрыл оператор
 
     @property
     def spend_cap(self) -> int:
@@ -48,6 +52,7 @@ class Expected:
 
 def manual_calculation(before: dict[uuid.UUID, AccountRow], payments: list[tuple[uuid.UUID, uuid.UUID, int]]
                        ) -> dict[uuid.UUID, Expected]:
+    """Рассчитывает остатки после клиринга по прежним остаткам и списку платежей."""
     paid: dict[uuid.UUID, int] = {}
     received: dict[uuid.UUID, int] = {}
     for payer, payee, amount in payments:
@@ -79,7 +84,7 @@ def rub(kopecks: int) -> str:
 
 def compare(before: dict[uuid.UUID, AccountRow], after: dict[uuid.UUID, AccountRow],
             expected: dict[uuid.UUID, Expected]) -> tuple[bool, str]:
-    """Таблица в Markdown: до клиринга, ручной расчет, факт после клиринга."""
+    """Сравнивает расчет с остатками на узле. Возвращает результат и таблицу в Markdown."""
     lines = [
         "| Участник | paid | received | net | Резерв до | Резерв: расчет / факт | Счет до | Счет: расчет / факт "
         "| Исполнено: расчет / факт | Предел после | Совпадает |",
@@ -95,7 +100,7 @@ def compare(before: dict[uuid.UUID, AccountRow], after: dict[uuid.UUID, AccountR
             f"| {rub(e.reserved)} / {rub(a.reserved)} | {rub(b.balance)} | {rub(e.balance)} / {rub(a.balance)} "
             f"| {rub(e.cleared_paid)} / {rub(a.cleared_paid)} | {rub(e.spend_cap)} | {'да' if match else '**НЕТ**'} |"
         )
-    # Счета, которых в расчете нет, меняться не должны.
+    # Счета остальных участников измениться не должны.
     for pid, a in after.items():
         if pid in expected or pid not in before:
             continue
@@ -113,6 +118,7 @@ def parse_amount(text: str) -> int:
 
 
 def parse_payment(spec: str, by_name: dict[str, uuid.UUID]) -> tuple[uuid.UUID, uuid.UUID, int]:
+    """Разбирает платеж вида «плательщик>получатель:сумма»."""
     route, _, amount = spec.rpartition(":")
     payer, _, payee = route.partition(">")
     for name in (payer, payee):

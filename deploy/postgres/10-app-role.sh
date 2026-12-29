@@ -1,8 +1,7 @@
 #!/bin/sh
-# Выполняется один раз при создании базы (docker-entrypoint-initdb.d).
-# Владелец схемы — POSTGRES_USER (clearing_owner): им выполняются миграции.
-# Приложение подключается под clearing_app с минимальными правами,
-# которые выдает команда «python -m app.cli grant-app-role» после миграций.
+# Создает учетную запись приложения. Выполняется один раз при создании базы.
+# Права ей выдает команда «python -m app.cli grant-app-role» после миграций. Сами миграции
+# выполняет владелец схемы, POSTGRES_USER.
 set -eu
 APP_PASSWORD="$(cat /run/secrets/db_password)"
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \

@@ -1,9 +1,4 @@
-"""E2: ключ синхронизации в API (docs/10_Автосинхронизация_и_клиринг.md, раздел 2).
-
-Регистрация с ключом синхронизации и X-Sync-Signature, привязка и замена ключа
-через /participants/sync-key, заголовок X-Key в /sync, запрет пополнения
-резерва ключом синхронизации (угроза У19).
-"""
+"""Ключ синхронизации: регистрация, привязка, замена и запрет операций с деньгами."""
 
 import json
 import uuid
@@ -32,7 +27,7 @@ def register_payload(device: Device, code: str, sync_key=None, reserve: int = 50
 
 
 def bind(client, device: Device, sync_key, *, prove_with=..., payment_key=None, headers=None):
-    """Привязать ключ синхронизации: подпись ключом платежей и X-Sync-Signature."""
+    """Привязывает ключ синхронизации к участнику."""
     payload = {"participant_id": str(device.participant_id), "sync_public_key": b64(pub(sync_key))}
     return signed_post(client, SYNC_KEY, payload, payment_key or device.key,
                        sync_key=sync_key if prove_with is ... else prove_with, headers=headers)
@@ -75,7 +70,7 @@ def test_register_sync_key_needs_proof(app, client, clock, db):
 
 
 def test_register_wrong_sync_signature(app, client, clock, db):
-    """Подпись чужим ключом не доказывает владение ключом синхронизации; код остается действующим."""
+    """Чужая подпись не доказывает владение ключом. Код регистрации при этом не расходуется."""
     pid, code = new_participant(app, "Алиса", 100_000)
     device, sync_key = Device("Алиса"), crypto.generate_private_key()
     response = signed_post(client, REGISTER, register_payload(device, code, sync_key), device.key,
@@ -120,7 +115,7 @@ def test_register_sync_key_same_as_payment(app, client, clock):
 
 
 def test_register_sync_key_of_another_participant(app, client, clock):
-    """Ключ синхронизации не может совпасть ни с чужим ключом синхронизации, ни с чужим ключом платежей."""
+    """Ключ синхронизации не должен совпадать ни с одним ключом других участников."""
     first = registered_device(app, client, "A")
     taken_sync = crypto.generate_private_key()
     assert bind(client, first, taken_sync).status_code == 200
@@ -159,11 +154,11 @@ def test_bind_sync_key_for_mvp_participant(app, client, clock, db):
 
 
 def test_replace_sync_key(app, client, clock, db):
-    """Замена ключа: после нее старый ключ синхронизации больше не принимается."""
+    """После замены прежний ключ синхронизации не принимается."""
     device = registered_device(app, client, "Андрей")
     old, new = crypto.generate_private_key(), crypto.generate_private_key()
     assert bind(client, device, old).status_code == 200
-    assert bind(client, device, old).status_code == 200  # повтор того же ключа не ошибка
+    assert bind(client, device, old).status_code == 200  # повтор не ошибка
     assert bind(client, device, new).status_code == 200
     assert db.get(Participant, device.participant_id).sync_public_key == pub(new)
     assert error(sync_with(client, device, old, "sync")) == (401, "bad_signature")
@@ -171,7 +166,7 @@ def test_replace_sync_key(app, client, clock, db):
 
 
 def test_bind_requires_payment_key_signature(app, client, clock, db):
-    """Ключом синхронизации нельзя подменить ключ синхронизации: нужен ключ платежей."""
+    """Заменить ключ синхронизации можно только с подписью ключом платежей."""
     device = registered_device(app, client, "Андрей")
     current, attacker = crypto.generate_private_key(), crypto.generate_private_key()
     assert bind(client, device, current).status_code == 200
@@ -209,7 +204,7 @@ def test_bind_unknown_or_unregistered(app, client, clock):
 
 
 def test_bind_allowed_when_suspended(app, client, clock, db):
-    """Приостановленный участник может включить автосинхронизацию, чтобы сдать журнал."""
+    """Приостановленный участник может привязать ключ, чтобы передать журнал."""
     device = registered_device(app, client, "Андрей")
     with app.state.session_factory() as session:
         participants.suspend(session, None, device.participant_id, "проверка")
@@ -234,7 +229,7 @@ def test_sync_with_payment_key_and_with_sync_key(app, client, clock):
     response = signed_post(client, "/api/v1/sync", by_sync, sync_key, headers={"X-Key": "sync"})
     assert response.status_code == 200, response.text
     assert response.json()["stored"] == 1
-    # Ключ платежей по-прежнему подходит: с заголовком X-Key: payment и без заголовка, как в MVP.
+    # Ключ платежей подходит и с заголовком X-Key, и без него.
     assert sync_with(client, a, a.key, "payment").status_code == 200
     assert sync_with(client, a, a.key, None).status_code == 200
 
@@ -246,7 +241,7 @@ def test_sync_key_header_without_bound_key(app, client, clock):
 
 
 def test_sync_with_mismatched_key_kind(app, client, clock):
-    """Заголовок X-Key выбирает ключ: подпись другим ключом не проходит."""
+    """Подпись не тем ключом, который указан в X-Key, отклоняется."""
     device = registered_device(app, client, "A")
     sync_key = crypto.generate_private_key()
     assert bind(client, device, sync_key).status_code == 200
@@ -261,7 +256,7 @@ def test_unknown_key_kind(app, client, clock):
 
 @pytest.mark.parametrize("key_kind", ["sync", "payment"])
 def test_top_up_only_with_payment_key(app, client, clock, db, key_kind):
-    """У19: ключ синхронизации не подтверждает операции с деньгами."""
+    """Ключ синхронизации не подходит для операций с деньгами."""
     device = registered_device(app, client, "A", deposit=100_000, reserve=50_000)
     sync_key = crypto.generate_private_key()
     assert bind(client, device, sync_key).status_code == 200
@@ -280,7 +275,7 @@ def test_top_up_only_with_payment_key(app, client, clock, db, key_kind):
 
 
 def test_rejected_sync_key_request_keeps_challenge(app, client, clock):
-    """Отказ payment_key_required не гасит вызов: тем же вызовом можно подписать правильным ключом."""
+    """После такого отказа вызов остается действующим, и запрос можно подписать другим ключом."""
     device = registered_device(app, client, "A")
     sync_key = crypto.generate_private_key()
     assert bind(client, device, sync_key).status_code == 200

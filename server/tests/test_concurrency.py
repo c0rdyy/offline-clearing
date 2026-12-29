@@ -16,7 +16,7 @@ from helpers import new_participant, registered_device, signed_post, Device
 
 @pytest.fixture
 def parallel(app):
-    """Выполнить функции одновременно; каждая получает собственный HTTP-клиент."""
+    """Выполняет функции одновременно; каждая получает собственный HTTP-клиент."""
 
     def run(*functions):
         def call(function):

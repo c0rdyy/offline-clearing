@@ -1,6 +1,3 @@
-// Временный раздел этапа C2: ключ устройства в Secure Enclave и проверка
-// его подписи эталоном на Python (client/tools/verify_payment.py).
-// На этапе C4 создание ключа переедет на экран регистрации.
 import SwiftUI
 import ClearingProtocol
 import ClientCrypto
@@ -10,8 +7,9 @@ import UIKit
 import AppKit
 #endif
 
+/// Ключи этого устройства.
 enum AppKeys {
-    /// Программный ключ разрешен только в отладочной сборке (T-12).
+    /// Можно ли хранить ключ без Secure Enclave. Разрешено только в отладочной сборке.
     static var allowSoftwareKey: Bool {
         #if DEBUG
         return true
@@ -21,11 +19,13 @@ enum AppKeys {
     }
 
     static let manager = DeviceKeyManager(store: KeychainStore(), allowSoftwareKey: allowSoftwareKey)
-    /// Ключ синхронизации (этап E): подписывает только /sync, без Face ID и Touch ID.
+    /// Ключ синхронизации. Подписывает только запросы синхронизации и не требует Face ID.
     static let syncManager = manager.syncKeys()
 
-    /// Подписать тестовый платеж ключом устройства. Сертификат выпускает временный
-    /// «узел» с программным ключом; результат — строка для verify_payment.py.
+    /// Подписывает пробный платеж ключом устройства.
+    ///
+    /// Сертификат выпускает временный программный узел. Возвращает строку, которую принимает
+    /// проверочная программа `client/tools/verify_payment.py`.
     static func signTestPayment(with key: DeviceKey) throws -> String {
         let node = SoftwareSigner()
         let now = Int64(Date().timeIntervalSince1970)
@@ -48,8 +48,9 @@ enum AppKeys {
     }
 }
 
+/// Раздел «Служебного» для проверки ключа устройства и его подписи.
 struct DeviceKeySection: View {
-    /// Ключ зарегистрированного участника удаляется только вместе с регистрацией.
+    /// Ключ зарегистрированного участника нельзя удалить отдельно от регистрации.
     var registered = false
     @State private var key: DeviceKey?
     @State private var status = ""
@@ -114,8 +115,10 @@ struct DeviceKeySection: View {
         }
     }
 
-    /// Подпись в Secure Enclave ждет Face ID / Touch ID, поэтому выполняется не на главном потоке.
-    /// action возвращает текст состояния и новый вывод (nil — оставить прежний).
+    /// Выполняет действие с ключом не на главном потоке: подпись ждет Face ID или Touch ID.
+    ///
+    /// `action` возвращает текст состояния и новый вывод. Если вывод равен `nil`, на экране
+    /// остается прежний.
     private func run(_ action: @escaping () throws -> (String, String?)) {
         busy = true
         Task.detached {

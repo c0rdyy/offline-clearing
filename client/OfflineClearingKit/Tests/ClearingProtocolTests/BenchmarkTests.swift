@@ -1,5 +1,5 @@
-// Замеры этапа D2: тот же код, что выполняет приложение в «Служебном» → «Замеры».
-// На Mac: swift test --filter BenchmarkTests (вывод с временами в журнале теста).
+// Замеры скорости тем же кодом, который использует приложение.
+// Результаты видны в выводе: swift test --filter BenchmarkTests
 import Foundation
 import XCTest
 @testable import ClearingProtocol

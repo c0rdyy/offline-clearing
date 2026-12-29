@@ -1,8 +1,7 @@
 """Настройки узла.
 
-Секреты читаются из файлов (Docker Secrets монтируются в /run/secrets/),
-поэтому не попадают ни в образ, ни в переменные окружения, ни в базу.
-Путь к каждому секрету можно переопределить переменной *_FILE.
+Секреты читаются из файлов, которые Docker монтирует в /run/secrets, поэтому не попадают
+ни в образ, ни в базу. Путь к каждому секрету можно изменить переменной с окончанием _FILE.
 """
 
 from __future__ import annotations
@@ -23,20 +22,24 @@ DEFAULT_NODE_TZ = "Europe/Moscow"
 
 
 class ConfigError(RuntimeError):
+    """Настройка узла отсутствует или задана неверно."""
+
     pass
 
 
 @dataclass(frozen=True)
 class Settings:
+    """Настройки, с которыми запущен узел."""
+
     database_url: str
     node_key: ec.EllipticCurvePrivateKey
     jwt_secret: bytes
     cookie_secure: bool = True
-    # Число неудачных попыток входа до блокировки и длительность блокировки.
+    # После скольких неудачных попыток вход блокируется и на сколько минут.
     login_max_attempts: int = 5
     login_lock_minutes: int = 15
     admin_session_minutes: int = 60
-    # Часовой пояс узла: в нем понимается расписание клиринга (NODE_TZ).
+    # Часовой пояс, в котором задается расписание клиринга.
     node_tz: ZoneInfo = field(default_factory=lambda: ZoneInfo(DEFAULT_NODE_TZ))
 
 
@@ -52,6 +55,7 @@ def _read_secret(env_name: str, default_name: str) -> bytes:
 
 
 def load_node_key(pem: bytes) -> ec.EllipticCurvePrivateKey:
+    """Читает закрытый ключ узла из PEM."""
     key = serialization.load_pem_private_key(pem, password=None)
     if not isinstance(key, ec.EllipticCurvePrivateKey) or key.curve.name != "secp256r1":
         raise ConfigError("ключ узла должен быть ключом ECDSA P-256")
@@ -59,7 +63,11 @@ def load_node_key(pem: bytes) -> ec.EllipticCurvePrivateKey:
 
 
 def database_url_from_env() -> str:
-    """DATABASE_URL целиком или по частям: DB_HOST, DB_PORT, DB_NAME, DB_USER и секрет db_password."""
+    """Возвращает адрес базы из DATABASE_URL.
+
+    Если переменная не задана, собирает адрес из DB_HOST, DB_PORT, DB_NAME, DB_USER и секрета
+    db_password.
+    """
     if url := os.environ.get("DATABASE_URL"):
         return url
     password = _read_secret("DB_PASSWORD_FILE", "db_password").decode().strip()
@@ -71,7 +79,7 @@ def database_url_from_env() -> str:
 
 
 def node_timezone() -> ZoneInfo:
-    """Часовой пояс узла для расписания клиринга (NODE_TZ, по умолчанию Europe/Moscow)."""
+    """Возвращает часовой пояс узла из переменной NODE_TZ, по умолчанию Europe/Moscow."""
     name = os.environ.get("NODE_TZ", DEFAULT_NODE_TZ)
     try:
         return ZoneInfo(name)

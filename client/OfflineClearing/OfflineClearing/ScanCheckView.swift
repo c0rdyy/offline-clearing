@@ -1,10 +1,8 @@
-// «Проверка сканера» (этап C6, новый дизайн — кадр «Служебное · testScan»): читает
-// любой код программы, получателя или платежа, и показывает, что в нем.
-// Критерий C6: Mac читает код с экрана iPhone и наоборот.
 import SwiftUI
 import ClearingProtocol
 import ClientQR
 
+/// Проверка сканера: читает код получателя или платежа и показывает его содержимое.
 struct ScanCheckView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var scanner = QRScanner(expected: [.payee, .transaction])

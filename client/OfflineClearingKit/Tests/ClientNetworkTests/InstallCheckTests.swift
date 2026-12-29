@@ -29,19 +29,19 @@ final class InstallCheckTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
     }
 
-    /// Новая установка с профилем из Keychain: профиль и оба ключа удаляются один раз.
+    /// После новой установки профиль и оба ключа удаляются, но только один раз.
     func testFreshInstallRemovesStaleRegistration() throws {
         XCTAssertTrue(try InstallCheck.run(defaults: defaults, journalIsEmpty: true, profiles: profiles, keys: keys))
         XCTAssertNil(try profiles.load())
         XCTAssertNil(try keys.load())
         XCTAssertNil(try keys.syncKeys().load())
-        // Новая регистрация после метки больше не удаляется.
+        // Новая регистрация уже не удаляется.
         _ = try keys.create()
         XCTAssertFalse(try InstallCheck.run(defaults: defaults, journalIsEmpty: true, profiles: profiles, keys: keys))
         XCTAssertNotNil(try keys.load())
     }
 
-    /// Обновление прежней версии без метки: журнал или состояние есть, регистрация остается.
+    /// При обновлении приложения регистрация сохраняется, если есть журнал или состояние.
     func testUpdateKeepsRegistration() throws {
         XCTAssertFalse(try InstallCheck.run(defaults: defaults, journalIsEmpty: false, profiles: profiles, keys: keys))
         XCTAssertNotNil(try profiles.load())

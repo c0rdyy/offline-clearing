@@ -1,12 +1,14 @@
-"""Генерация общих тестовых векторов для Python и Swift (T-3).
+"""Создание общих тестовых векторов для реализаций на Python и Swift.
 
-Запуск из корня репозитория:  python -m protocol.vectors [папка]
-По умолчанию файлы пишутся в test-vectors/. Генерация детерминирована:
-ключи выводятся из фиксированных строк, подписи по RFC 6979, поэтому
-повторный запуск дает те же байты.
+Запуск из корня репозитория:
 
-Соглашения JSON: байты — строки hex в нижнем регистре, UUID — каноническая
-строка, время и суммы — целые числа.
+    python -m protocol.vectors [папка]
+
+По умолчанию файлы записываются в test-vectors. Результат всегда одинаков: ключи выводятся
+из постоянных строк, а подписи вычисляются по RFC 6979.
+
+В JSON байты записаны шестнадцатеричной строкой в нижнем регистре, UUID обычной строкой,
+время и суммы целыми числами.
 """
 
 from __future__ import annotations
@@ -101,7 +103,7 @@ def _tx_json(t: Transaction) -> dict:
 
 
 class _Fixture:
-    """Узел и участники A (плательщик), B и C (получатели)."""
+    """Узел, плательщик A и получатели B и C."""
 
     def __init__(self):
         self.node = _key("node")
@@ -252,7 +254,7 @@ def _formats(f: _Fixture) -> dict:
         {"kind": "payee_code", "case": "empty_name", "bytes": (b"\x01" + f.ids["B"].bytes).hex()},
         {"kind": "payee_code", "case": "bad_utf8", "bytes": (b"\x01" + f.ids["B"].bytes + b"\xff").hex()},
     ]
-    for case in invalid:  # убедиться, что эталон действительно их отвергает
+    for case in invalid:  # реализация должна отклонять каждый из этих примеров
         _expect_format_error(case["kind"], bytes.fromhex(case["bytes"]))
 
     entries, prev = [], None

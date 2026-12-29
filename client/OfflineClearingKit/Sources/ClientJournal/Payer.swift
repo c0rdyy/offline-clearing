@@ -1,25 +1,24 @@
-// Оплата на стороне плательщика (docs/05_Клиент.md, разделы 3–4; US-2, US-4; этап C7).
+// Оплата на стороне плательщика.
 //
-// Порядок: проверка суммы до подписи → подпись (Face ID / Touch ID) → запись в
-// журнал → только потом QR-код. Незавершенная оплата — последняя исходящая
-// транзакция с номером больше подтвержденного: после сбоя приложение показывает
-// ее код снова, а не создает новую. Подтвержденный номер растет, только когда
-// плательщик нажал «Готово», поэтому сбой в любой момент не теряет оплату.
+// Платеж сначала записывается в журнал и только потом показывается получателю, поэтому сбой
+// приложения не приводит к его потере. Оплата считается незавершенной, пока плательщик
+// не подтвердит, что код принят. До этого приложение показывает прежний код и не создает
+// новый платеж.
 import Foundation
 import ClearingProtocol
 
-/// Что запоминается о ходе оплат вне журнала.
+/// Сведения о незавершенных оплатах, которых нет в журнале.
 public struct PayerState: Codable, Equatable, Sendable {
-    /// Чье это состояние: после новой регистрации оно начинается заново.
+    /// Участник, к которому относится состояние. После новой регистрации оно начинается заново.
     public var participantId: UUID?
-    /// Наибольший seq оплаты, которую плательщик закрыл кнопкой «Готово».
+    /// Номер последней завершенной оплаты.
     public var confirmedSeq: UInt32 = 0
-    /// Имена получателей по seq незавершенных оплат (в транзакции имени нет).
+    /// Имена получателей по номеру платежа. В самой транзакции имени нет.
     public var payeeNames: [UInt32: String] = [:]
-    /// Сертификаты (174 байта), под которыми подписаны незавершенные оплаты и последняя
-    /// закрытая оплата, по seq.
-    /// Узел выдает новый сертификат при каждой синхронизации, а код оплаты должен
-    /// содержать тот сертификат, номер которого указан в транзакции.
+    /// Сертификаты незавершенных оплат и последней завершенной, по номеру платежа.
+    ///
+    /// Узел выдает новый сертификат при каждой синхронизации, а в код оплаты нужно включить
+    /// тот, под которым она подписана.
     public var certificates: [UInt32: Data] = [:]
 
     public init() {}
@@ -28,7 +27,7 @@ public struct PayerState: Codable, Equatable, Sendable {
         case participantId, confirmedSeq, payeeNames, certificates
     }
 
-    /// Состояние, сохраненное прежней версией без certificates, читается без потерь.
+    /// Читает и состояние, сохраненное версией приложения без поля `certificates`.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         participantId = try c.decodeIfPresent(UUID.self, forKey: .participantId)
@@ -38,11 +37,13 @@ public struct PayerState: Codable, Equatable, Sendable {
     }
 }
 
+/// Место хранения состояния плательщика.
 public protocol PayerStateStore: AnyObject {
     func load() -> PayerState
     func save(_ state: PayerState)
 }
 
+/// Хранит состояние в памяти. Используется в тестах.
 public final class InMemoryPayerStateStore: PayerStateStore {
     private var state = PayerState()
     public init() {}
@@ -50,7 +51,7 @@ public final class InMemoryPayerStateStore: PayerStateStore {
     public func save(_ state: PayerState) { self.state = state }
 }
 
-/// Хранение в UserDefaults: там только номер и имя, ничего секретного.
+/// Хранит состояние в `UserDefaults`. Секретных данных в нем нет.
 public final class UserDefaultsPayerStateStore: PayerStateStore {
     private let defaults: UserDefaults
     private let key: String
@@ -71,10 +72,10 @@ public final class UserDefaultsPayerStateStore: PayerStateStore {
     }
 }
 
-/// Оформленная оплата: что показать плательщику.
+/// Подписанная оплата, готовая к показу получателю.
 public struct OutgoingPayment: Equatable, Sendable {
     public var code: TransactionCode
-    /// Текст QR-кода транзакции (Base64URL).
+    /// Текст для QR-кода.
     public var qr: String
     public var payeeName: String?
 
@@ -82,6 +83,7 @@ public struct OutgoingPayment: Equatable, Sendable {
     public var payeeShortCode: String { shortCode(code.transaction.payeeId) }
 }
 
+/// Создает и ведет исходящие платежи участника.
 public final class Payer {
     public let journal: Journal
     public let certificate: Certificate
@@ -93,8 +95,9 @@ public final class Payer {
         self.state = state
     }
 
-    /// Последняя исходящая транзакция этого участника. После сброса регистрации в
-    /// журнале остаются платежи прежнего участника: они в расчет не идут.
+    /// Последний исходящий платеж этого участника.
+    ///
+    /// В журнале могут остаться платежи прежнего участника, они не учитываются.
     public func lastOwnTransaction() throws -> Transaction? {
         try journal.records().filter { $0.direction == .outgoing }
             .compactMap(\.transaction)
@@ -112,13 +115,14 @@ public final class Payer {
         return current
     }
 
-    /// Остаток лимита: spend_cap − cumulative последней исходящей транзакции.
+    /// Сколько еще можно потратить без сети.
     public func available() throws -> Int64 {
         availableLimit(certificate: certificate, lastTransaction: try lastOwnTransaction())
     }
 
-    /// Проверки до подписи (US-2): отказ показывается, не дожидаясь Face ID.
-    /// Те же условия createPayment проверит еще раз при подписи.
+    /// Проверяет платеж до подписи, чтобы сообщить об отказе раньше запроса Face ID.
+    ///
+    /// При подписи те же условия проверяются еще раз.
     public func check(payeeId: UUID, amount: Int64, now: Int64) throws {
         guard payeeId != certificate.participantId else {
             throw PaymentError(.selfPayment, "Это ваш собственный код получателя")
@@ -135,16 +139,18 @@ public final class Payer {
         }
     }
 
-    /// Подписать и записать в журнал. Возвращает управление только после записи;
-    /// показывать QR-код можно сразу после возврата. Новая оплата не создается,
-    /// пока есть незавершенная.
+    /// Подписывает платеж и записывает его в журнал.
+    ///
+    /// После возврата QR-код можно показывать. Пока есть незавершенная оплата, новая
+    /// не создается.
     public func pay(signer: TransactionSigner, payee: PayeeCode, amount: Int64, now: Int64) throws -> OutgoingPayment {
         let tx = try sign(signer: signer, payee: payee, amount: amount, now: now)
         return try record(tx, payeeName: payee.name, now: now)
     }
 
-    /// Шаг 1: проверки и подпись, журнал не меняется. В приложении выполняется не на
-    /// главном потоке: подпись в Secure Enclave ждет Face ID / Touch ID.
+    /// Проверяет и подписывает платеж, не меняя журнал.
+    ///
+    /// Подпись ждет Face ID или Touch ID, поэтому метод вызывается не на главном потоке.
     public func sign(signer: TransactionSigner, payee: PayeeCode, amount: Int64, now: Int64) throws -> Transaction {
         if let pending = try pending() {
             throw PaymentError(.pendingPayment,
@@ -156,8 +162,9 @@ public final class Payer {
                                  payeeId: payee.payeeId, amount: amount, now: now)
     }
 
-    /// Шаг 2: записать подписанную транзакцию в журнал и вернуть код для показа.
-    /// Транзакция должна продолжать последнюю записанную, иначе отказ.
+    /// Записывает подписанный платеж в журнал и возвращает код для показа.
+    ///
+    /// Если платеж не продолжает последнюю запись, метод завершается ошибкой.
     public func record(_ tx: Transaction, payeeName: String?, now: Int64) throws -> OutgoingPayment {
         let last = try lastOwnTransaction()
         guard tx.payerId == certificate.participantId, tx.certSerial == certificate.serial,
@@ -173,13 +180,13 @@ public final class Payer {
         return OutgoingPayment(code: code, qr: try code.toQR(), payeeName: payeeName)
     }
 
-    /// Подписанная, но не закрытая кнопкой «Готово» оплата (US-4) или nil.
+    /// Незавершенная оплата или `nil`, если ее нет.
     public func pending() throws -> OutgoingPayment? {
         guard let tx = try lastOwnTransaction() else { return nil }
         let current = loadState()
         guard tx.seq > current.confirmedSeq else { return nil }
-        // После синхронизации или пополнения действует уже другой сертификат: код
-        // строится с тем, под которым оплата подписана (его номер указан в транзакции).
+        // После синхронизации действует уже другой сертификат, а в код нужно включить тот,
+        // под которым подписана оплата.
         let signedUnder: Certificate
         if tx.certSerial == certificate.serial {
             signedUnder = certificate
@@ -187,17 +194,17 @@ public final class Payer {
                   cert.serial == tx.certSerial, cert.participantId == tx.payerId {
             signedUnder = cert
         } else {
-            // Оплата подписана версией приложения, которая сертификат не запоминала:
-            // показать ее код нельзя, оплата считается завершенной.
+            // Сертификат этой оплаты не сохранен, поэтому показать ее код нельзя.
+            // Считаем ее завершенной.
             return nil
         }
         let code = TransactionCode(transaction: tx, certificate: signedUnder)
         return OutgoingPayment(code: code, qr: try code.toQR(), payeeName: current.payeeNames[tx.seq])
     }
 
-    /// Плательщик нажал «Готово»: оплата завершена, код больше не предлагается.
-    /// Сертификат и имя последней оплаты остаются, чтобы ее код можно было показать
-    /// снова, если «Готово» нажали раньше, чем получатель отсканировал код.
+    /// Завершает оплату: больше приложение ее код не предлагает.
+    ///
+    /// Имя и сертификат сохраняются, чтобы код последней оплаты можно было открыть повторно.
     public func confirm(_ payment: OutgoingPayment) {
         var current = loadState()
         let seq = payment.transaction.seq
@@ -207,16 +214,18 @@ public final class Payer {
         state.save(current)
     }
 
-    /// Можно ли снова показать код оплаты `seq`: это последняя оплата плательщика
-    /// и сертификат, под которым она подписана, известен.
+    /// Можно ли снова показать код оплаты с номером `seq`.
+    ///
+    /// Она должна быть последней, а ее сертификат должен быть сохранен.
     public func canReopen(seq: UInt32) -> Bool {
         guard let tx = try? lastOwnTransaction(), tx.seq == seq else { return false }
         let current = loadState()
         return tx.certSerial == certificate.serial || current.certificates[seq] != nil
     }
 
-    /// Снова открыть последнюю оплату: тот же код, та же транзакция, новой записи нет.
-    /// Возвращает оплату, которая снова считается незавершенной, или nil.
+    /// Снова открывает последнюю оплату с тем же кодом. Новая запись в журнале не создается.
+    ///
+    /// Возвращает `nil`, если открыть оплату нельзя.
     public func reopen(seq: UInt32) throws -> OutgoingPayment? {
         guard canReopen(seq: seq) else { return nil }
         var current = loadState()

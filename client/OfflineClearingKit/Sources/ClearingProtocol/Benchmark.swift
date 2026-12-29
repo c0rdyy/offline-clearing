@@ -1,15 +1,11 @@
-// Замеры операций протокола на устройстве (этап D2, 06_Требования_MVP.md, п. 3.4;
-// ТЗ п. 2.4.1): формирование и подписание транзакции, проверка получателем.
-// Подписывает переданный ключ: в приложении это отдельный ключ Secure Enclave
-// без запроса Face ID, чтобы в замер не попадало время реакции человека.
 import Foundation
 
-/// Результат замера одной операции, секунды.
+/// Результат замера одной операции. Время указано в секундах.
 public struct OperationTiming: Sendable, Identifiable {
     public let id = UUID()
     public let title: String
     public let samples: [Double]
-    /// Требование ТЗ, секунды.
+    /// Наибольшее допустимое время.
     public let limit: Double
 
     public init(title: String, samples: [Double], limit: Double) {
@@ -29,9 +25,15 @@ public struct OperationTiming: Sendable, Identifiable {
     public var passed: Bool { !samples.isEmpty && max <= limit }
 }
 
+/// Замеры скорости операций протокола на устройстве.
 public enum ProtocolBenchmark {
-    /// Выполнить `iterations` платежей ключом `signer` и проверить каждый, как получатель.
-    /// `render` — построение изображения QR-кода (CoreImage в приложении), замеряется отдельно.
+    /// Создает `iterations` пробных платежей и проверяет каждый так же, как получатель.
+    ///
+    /// - Parameters:
+    ///   - signer: ключ, которым подписываются платежи. Чтобы не измерять время реакции
+    ///     человека, он не должен запрашивать Face ID.
+    ///   - iterations: число платежей.
+    ///   - render: построение изображения QR-кода, измеряется отдельно.
     public static func run(signer: TransactionSigner, iterations: Int = 20,
                            render: ((String) -> Void)? = nil) throws -> [OperationTiming] {
         let node = SoftwareSigner()

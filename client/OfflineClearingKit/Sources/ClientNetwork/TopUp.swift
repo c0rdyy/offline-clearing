@@ -1,9 +1,7 @@
-// Пополнение резерва (US-7, этап C11): узел переводит сумму со свободного счета в
-// резерв и выдает сертификат с увеличенным spend_cap. Клиент проверяет сертификат
-// (подпись узла, свой участник и ключ, предел вырос на сумму) и сохраняет его в профиле.
 import Foundation
 import ClearingProtocol
 
+/// Результат пополнения резерва.
 public struct TopUpResult: Equatable, Sendable {
     public var profile: ParticipantProfile
     public var certificate: Certificate
@@ -11,6 +9,7 @@ public struct TopUpResult: Equatable, Sendable {
     public var reserved: Int64
 }
 
+/// Ошибка в сумме пополнения.
 public enum TopUpError: Error, Equatable, CustomStringConvertible {
     case invalidAmount
 
@@ -21,6 +20,10 @@ public enum TopUpError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// Переводит сумму со свободного счета в резерв и сохраняет новый сертификат в профиле.
+///
+/// Перед сохранением проверяет, что сертификат подписан узлом, выдан этому участнику
+/// и предел в нем вырос на сумму пополнения.
 public func topUpReserve(client: NodeClient, profiles: ProfileStore, profile: ParticipantProfile,
                          signer: TransactionSigner, amount: Int64) async throws -> TopUpResult {
     guard amount > 0 else { throw TopUpError.invalidAmount }

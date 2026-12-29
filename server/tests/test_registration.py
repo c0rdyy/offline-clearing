@@ -1,4 +1,4 @@
-"""B5: вызовы и регистрация по коду (US-1)."""
+"""Одноразовые вызовы и регистрация по коду."""
 
 import base64
 
@@ -19,7 +19,7 @@ def test_challenge(client, clock):
 def test_register_by_code(app, client, clock, db, node_key):
     pid, code = new_participant(app, "Алиса", 100_000)
     device = Device("Алиса")
-    response = device.register(client, code.lower(), 60_000)  # регистр кода не важен
+    response = device.register(client, code.lower(), 60_000)  # регистр букв в коде не важен
     assert response.status_code == 200, response.text
     body = response.json()
     assert device.participant_id == pid

@@ -1,4 +1,4 @@
-"""E4: расписание клиринга в веб-интерфейсе и next_clearing_at в API (docs/10, пп. 4.4, 4.5)."""
+"""Расписание клиринга в веб-интерфейсе и время следующего клиринга в API."""
 
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -21,7 +21,7 @@ def msk(hhmm: str) -> datetime:
 
 
 def at(clock, moment: datetime, client=None) -> None:
-    """Перевести часы; сессия администратора живет час, поэтому после перевода входим снова."""
+    """Переводит часы и входит снова: сессия администратора живет один час."""
     clock.now = int(moment.timestamp())
     if client is not None:
         assert do_login(client).status_code == 303

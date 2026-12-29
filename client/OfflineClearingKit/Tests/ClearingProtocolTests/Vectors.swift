@@ -1,4 +1,4 @@
-// Загрузка общих тестовых векторов из test-vectors/ в корне репозитория.
+// Загрузка общих тестовых векторов из папки test-vectors в корне репозитория.
 import Foundation
 import XCTest
 @testable import ClearingProtocol
@@ -6,13 +6,13 @@ import XCTest
 typealias JSON = [String: Any]
 
 enum Vectors {
-    /// Папка test-vectors: из переменной OC_TEST_VECTORS или относительно этого файла.
+    /// Папка с векторами. Другой путь можно задать в переменной `OC_TEST_VECTORS`.
     static let directory: URL = {
         if let path = ProcessInfo.processInfo.environment["OC_TEST_VECTORS"] {
             return URL(fileURLWithPath: path)
         }
         var url = URL(fileURLWithPath: #filePath)
-        for _ in 0..<5 { url.deleteLastPathComponent() }  // …/client/OfflineClearingKit/Tests/ClearingProtocolTests/
+        for _ in 0..<5 { url.deleteLastPathComponent() }  // до корня репозитория
         return url.appendingPathComponent("test-vectors")
     }()
 

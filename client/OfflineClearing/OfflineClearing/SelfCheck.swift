@@ -1,10 +1,12 @@
-// Короткая самопроверка модуля протокола на устройстве: разбор кода из тестовых
-// векторов и платеж программным ключом с проверкой получателя.
-// Полная проверка по всем векторам — `swift test` в client/OfflineClearingKit.
 import Foundation
 import ClearingProtocol
 
+/// Быстрая самопроверка модуля протокола на устройстве.
+///
+/// Разбирает известный QR-код и проверяет пробный платеж, подписанный программным ключом.
+/// Полный набор проверок выполняют тесты пакета OfflineClearingKit.
 enum SelfCheck {
+    /// Результат одной проверки.
     struct Result: Identifiable {
         let id = UUID()
         let title: String
@@ -12,7 +14,7 @@ enum SelfCheck {
         let detail: String
     }
 
-    // Из test-vectors/formats.json и keys.json.
+    // Значение из общих тестовых векторов: test-vectors/formats.json и keys.json.
     private static let payeeQR = "ARKd_vpqMk4rkohs6B4uRyHQmtC-0YTQtdC50L3RjyDCq9Cj0YLRgNC-wrs"
 
     static func run() -> [Result] {

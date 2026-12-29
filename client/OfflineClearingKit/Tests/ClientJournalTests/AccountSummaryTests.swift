@@ -15,7 +15,7 @@ final class AccountSummaryTests: XCTestCase {
     }
 
     func testSummaryAndStatuses() throws {
-        // Участник A платит B дважды, B платит A один раз; смотрим журнал A.
+        // A дважды платит B, затем B платит A. Проверяется журнал A.
         let keyA = SoftwareSigner(), keyB = SoftwareSigner()
         let certA = try certificate(for: keyA, cap: 100_000)
         let certB = try certificate(for: keyB, cap: 50_000)
@@ -38,7 +38,7 @@ final class AccountSummaryTests: XCTestCase {
         XCTAssertEqual(summary.available, 87_500)
         XCTAssertEqual(summary.spent, 12_500)
         XCTAssertEqual(summary.spendCap, 100_000)
-        XCTAssertEqual(summary.receivedTotal, 7_000)  // входящие не увеличивают лимит до клиринга
+        XCTAssertEqual(summary.receivedTotal, 7_000)  // до клиринга входящие не увеличивают остаток
         XCTAssertEqual(summary.unsyncedCount, 3)
         XCTAssertNil(summary.lastSyncAt)
         XCTAssertEqual(summary.timeLeftText, "осталось 2 дн. 2 ч")
@@ -52,7 +52,7 @@ final class AccountSummaryTests: XCTestCase {
         XCTAssertEqual(items.map(\.seq), [1, 2, 1])
         XCTAssertTrue(items.allSatisfy { $0.status == .unsynced })
 
-        // Квитанция узла на записи 0–1, затем клиринг исполнил первый платеж.
+        // Узел принял записи 0 и 1, затем клиринг исполнил первый платеж.
         try journalA.markSynced(upTo: 1)
         try journalA.markCleared(txHashes: [try p1.transaction.txHash()])
         let statuses = try journalA.items().map(\.status)

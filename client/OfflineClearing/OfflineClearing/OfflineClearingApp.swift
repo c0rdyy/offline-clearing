@@ -1,7 +1,6 @@
-// Клиент программного комплекса автономных взаиморасчетов и клиринга (docs/05_Клиент.md).
-// Одно приложение SwiftUI для iOS 17+ и macOS 14+.
 import SwiftUI
 
+/// Приложение участника автономных взаиморасчетов для iOS и macOS.
 @main
 struct OfflineClearingApp: App {
     @Environment(\.scenePhase) private var scenePhase
@@ -13,30 +12,29 @@ struct OfflineClearingApp: App {
                     AppNotifications.shared.start()
                     AppSyncController.shared.start()
                 }
-                // Запуск и возврат на передний план — поводы автосинхронизации (этап E8).
+                // Запуск и возврат на передний план служат поводом для синхронизации.
                 .onChange(of: scenePhase, initial: true) { _, phase in
-                    // На экране — уведомление об исполнении баннером в приложении (этап E10).
+                    // От этого зависит, показывать уведомление баннером или через систему.
                     AppNotifications.shared.appActive = phase == .active
                     if phase == .active { AppSyncController.shared.sceneBecameActive() }
                     #if os(iOS)
-                    // Ушли в фон: попросить iOS о фоновой синхронизации (этап E9).
+                    // Просим iOS о синхронизации в фоне.
                     if phase == .background { BackgroundSync.schedule() }
                     #endif
                 }
         }
         #if os(iOS)
-        // Фоновая задача BGAppRefreshTask (этап E9); SwiftUI регистрирует ее при запуске.
+        // SwiftUI регистрирует фоновую задачу при запуске приложения.
         .backgroundTask(.appRefresh(BackgroundSync.identifier)) {
             await BackgroundSync.run()
         }
         #endif
         #if os(macOS)
-        // Окно из макета 1240×820 (кадры «06 macOS»); меньше 900×640 не сжимается.
         .defaultSize(width: 1240, height: 820)
-        // Без строки заголовка: кнопки окна лежат над боковой панелью, как в макете.
+        // Без строки заголовка кнопки окна лежат над боковой панелью.
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
-        // ⌘R — синхронизировать из любого раздела (меню «Файл»).
+        // Синхронизация по ⌘R из любого раздела.
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Синхронизировать") {

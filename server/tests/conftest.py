@@ -1,8 +1,8 @@
 """Общие данные тестов узла.
 
-Тестам нужна пустая база PostgreSQL. Адрес задается переменной
-TEST_DATABASE_URL, например postgresql+psycopg://postgres@localhost/clearing_test.
-Без нее тесты узла пропускаются, а тесты протокола выполняются как обычно.
+Тестам нужна пустая база PostgreSQL. Ее адрес задается в переменной TEST_DATABASE_URL,
+например postgresql+psycopg://postgres@localhost/clearing_test. Без нее тесты узла
+пропускаются.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def owner_engine(database_url):
 
 @pytest.fixture(scope="session")
 def app_database_url(database_url, owner_engine):
-    """Приложение в тестах работает под учетной записью с минимальными правами, как в docker compose."""
+    """Адрес базы для приложения. Права у него минимальные, как в рабочей установке."""
     from sqlalchemy.engine import make_url
 
     from app.cli import grant_app_role
@@ -90,7 +90,7 @@ def app(settings):
 
 @pytest.fixture(autouse=True)
 def _clean_db(request):
-    """Очистить таблицы перед каждым тестом узла."""
+    """Очищает таблицы перед каждым тестом узла."""
     if "database_url" not in request.fixturenames:
         yield
         return
@@ -106,7 +106,7 @@ def _clean_db(request):
 
 
 def _after_truncate(conn) -> None:
-    """Вернуть данные, которые создает миграция (счет оператора, настройки)."""
+    """Восстанавливает данные, которые создает миграция."""
     from app.db import seed_reference
 
     seed_reference.restore(conn)
@@ -126,10 +126,12 @@ def db(app, database_url):
 
 # --- Часы и администратор --------------------------------------------------
 
-T0 = 1_796_000_000  # 2026-11-29: фиксированное «сейчас» тестов узла
+T0 = 1_796_000_000  # 2026-11-29, начальное время в тестах
 
 
 class FakeClock:
+    """Часы узла, которые переводит сам тест."""
+
     def __init__(self, now: int):
         self.now = now
 

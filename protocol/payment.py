@@ -1,7 +1,6 @@
-"""Оформление платежа плательщиком (docs/02_Протокол.md, п. 4.1).
+"""Создание платежа плательщиком (docs/02_Протокол.md, п. 4.1).
 
-Вызывающая сторона (клиент) обязана записать возвращенную транзакцию
-в журнал до показа QR-кода.
+Вызывающий код должен записать полученную транзакцию в журнал до показа QR-кода.
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ from .formats import ZERO_HASH, Certificate, Transaction
 
 
 class PaymentError(Exception):
-    """Отказ в оформлении платежа до подписи."""
+    """Причина, по которой платеж нельзя создать. Возникает до подписи."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -24,7 +23,7 @@ class PaymentError(Exception):
 
 
 def available_limit(cert: Certificate, last_tx: Transaction | None) -> int:
-    """Доступный остаток лимита: spend_cap − cumulative."""
+    """Возвращает остаток, доступный для оплаты без сети."""
     cumulative = last_tx.cumulative if last_tx else 0
     return max(cert.spend_cap - cumulative, 0)
 
@@ -40,10 +39,10 @@ def create_payment(
     tx_id: uuid.UUID | None = None,
     deterministic: bool = False,
 ) -> Transaction:
-    """Проверить условия п. 4.1 и подписать новую транзакцию.
+    """Проверяет условия платежа и подписывает новую транзакцию.
 
-    last_tx — последняя собственная исходящая транзакция плательщика
-    (под любым сертификатом) или None, если платежей еще не было.
+    last_tx содержит последний платеж этого плательщика под любым сертификатом. Если платежей
+    еще не было, передается None.
     """
     if crypto.public_key_bytes(key) != cert.public_key:
         raise PaymentError("wrong_key", "Ключ устройства не совпадает с ключом сертификата")

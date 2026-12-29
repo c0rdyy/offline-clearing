@@ -1,4 +1,4 @@
-"""Запросы для страниц администратора (только чтение)."""
+"""Данные для страниц администратора. Ничего не изменяет."""
 
 from __future__ import annotations
 
@@ -154,7 +154,7 @@ def pending_clearing(db: Session) -> PendingSummary:
 
 
 def last_clearing_failure(db: Session) -> AdminAuditLog | None:
-    """Последняя неудачная попытка клиринга по расписанию (запись clearing_failed)."""
+    """Возвращает запись о последней неудачной попытке клиринга по расписанию."""
     return db.scalar(
         select(AdminAuditLog).where(AdminAuditLog.action == "clearing_failed").order_by(AdminAuditLog.id.desc()).limit(1)
     )

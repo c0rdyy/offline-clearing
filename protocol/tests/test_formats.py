@@ -133,7 +133,7 @@ def test_wrong_version_rejected(cert, tx):
 
 
 def test_seq_zero_rejected(tx):
-    """Номера платежей начинаются с 1: seq = 0 выпадал бы из проверок цепочки."""
+    """Номера платежей начинаются с 1. Ноль выпадал бы из проверок цепочки."""
     raw = bytearray(tx.to_bytes())
     raw[57:61] = (0).to_bytes(4, "big")
     with pytest.raises(FormatError):
@@ -183,7 +183,7 @@ def test_payee_name_limits():
     with pytest.raises(FormatError):
         PayeeCode(PAYEE, "x" * 33).to_bytes()
     with pytest.raises(FormatError):
-        PayeeCode(PAYEE, "я" * 17).to_bytes()  # 34 байта UTF-8
+        PayeeCode(PAYEE, "я" * 17).to_bytes()  # 34 байта в UTF-8
     with pytest.raises(FormatError):
         PayeeCode(PAYEE, "").to_bytes()
     with pytest.raises(FormatError):

@@ -27,7 +27,7 @@ def test_load_public_key_rejects_bad_points(key):
     with pytest.raises(crypto.CryptoError):
         crypto.load_public_key(b"\x02" + pub[1:])
     with pytest.raises(crypto.CryptoError):
-        crypto.load_public_key(pub[:-1] + bytes([pub[-1] ^ 1]))  # точка вне кривой
+        crypto.load_public_key(pub[:-1] + bytes([pub[-1] ^ 1]))  # точка не лежит на кривой
 
 
 def test_sign_and_verify(key):
@@ -85,7 +85,7 @@ def test_high_s_signature_rejected(key):
     r, s = crypto.split_raw(sig)
     high = r.to_bytes(32, "big") + (crypto.CURVE_ORDER - s).to_bytes(32, "big")
     assert not crypto.is_low_s(high)
-    # Математически подпись верна, но протокол ее отклоняет (защита tx_hash от подмены).
+    # Подпись математически верна, но протокол принимает только малый s.
     assert not crypto.verify(crypto.public_key_bytes(key), b"message", high)
     assert crypto.normalize_low_s(high) == sig
 

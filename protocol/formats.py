@@ -1,8 +1,8 @@
-"""Форматы данных протокола (docs/02_Протокол.md, раздел 2 и 5).
+"""Двоичные форматы протокола (docs/02_Протокол.md, разделы 2 и 5).
 
-Все числа записываются в порядке big-endian без знака. Суммы в копейках,
-время в секундах Unix. Чтобы значения без потерь помещались в Int64 Swift
-и bigint PostgreSQL, суммы и время не превышают 2^63 − 1.
+Числа записываются без знака старшим байтом вперед, суммы хранятся в копейках, время
+в секундах Unix. Суммы и время не превышают 2^63 − 1, чтобы помещаться в Int64 на клиенте
+и в bigint в базе узла.
 """
 
 from __future__ import annotations
@@ -20,10 +20,10 @@ ZERO_HASH = bytes(HASH_SIZE)
 
 
 class FormatError(ValueError):
-    """Двоичная запись не соответствует формату."""
+    """Двоичная запись не соответствует формату протокола."""
 
 
-# --- Сертификат (174 байта) ----------------------------------------------
+# --- Сертификат ----------------------------------------------------------
 
 # version, serial, participant_id, public_key, spend_cap, valid_from, valid_until
 _CERT_BODY = struct.Struct(">B I 16s 65s Q Q Q")
@@ -33,6 +33,8 @@ CERT_SIZE = CERT_BODY_SIZE + SIGNATURE_SIZE  # 174
 
 @dataclass(frozen=True)
 class Certificate:
+    """Сертификат участника: узел подтверждает его ключ и предел трат на срок действия."""
+
     serial: int
     participant_id: uuid.UUID
     public_key: bytes
@@ -43,7 +45,7 @@ class Certificate:
     version: int = PROTOCOL_VERSION
 
     def body(self) -> bytes:
-        """Поля, над которыми ставится подпись узла."""
+        """Возвращает поля, которые подписывает узел."""
         _check_u32(self.serial, "serial")
         _check_int64(self.spend_cap, "spend_cap")
         _check_int64(self.valid_from, "valid_from")
@@ -89,7 +91,7 @@ class Certificate:
         return replace(self, signature=signature)
 
 
-# --- Транзакция (177 байт) -----------------------------------------------
+# --- Транзакция ----------------------------------------------------------
 
 # version, tx_id, payer_id, payee_id, amount, seq, cumulative, prev_hash, created_at, cert_serial
 _TX_BODY = struct.Struct(">B 16s 16s 16s Q I Q 32s Q I")
@@ -99,6 +101,12 @@ TX_SIZE = TX_BODY_SIZE + SIGNATURE_SIZE  # 177
 
 @dataclass(frozen=True)
 class Transaction:
+    """Платеж, подписанный плательщиком.
+
+    Платежи одного плательщика образуют цепочку: seq растет на единицу, cumulative накапливает
+    сумму всех платежей, prev_hash хранит хеш предыдущей транзакции.
+    """
+
     tx_id: uuid.UUID
     payer_id: uuid.UUID
     payee_id: uuid.UUID
@@ -112,7 +120,7 @@ class Transaction:
     version: int = PROTOCOL_VERSION
 
     def body(self) -> bytes:
-        """Поля, над которыми ставится подпись плательщика."""
+        """Возвращает поля, которые подписывает плательщик."""
         _check_int64(self.amount, "amount")
         _check_int64(self.cumulative, "cumulative")
         _check_int64(self.created_at, "created_at")
@@ -142,7 +150,7 @@ class Transaction:
 
     @property
     def tx_hash(self) -> bytes:
-        """SHA-256 от всех полей вместе с подписью."""
+        """SHA-256 всей транзакции вместе с подписью."""
         return sha256(self.to_bytes())
 
     @classmethod
@@ -180,15 +188,16 @@ QR_TYPE_PAYEE = 0x01
 QR_TYPE_TRANSACTION = 0x02
 PAYEE_NAME_MAX = 32
 QR_TX_SIZE = 1 + TX_SIZE + CERT_SIZE  # 352
-QR_MAX_BYTES = 1024  # требование ТЗ к размеру QR-кода
+QR_MAX_BYTES = 1024  # наибольший размер содержимого QR-кода
 
 
 def b64url_encode(data: bytes) -> str:
-    """Base64URL без символов '=' в конце."""
+    """Кодирует данные в Base64URL без символов '='."""
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
 def b64url_decode(text: str) -> bytes:
+    """Декодирует Base64URL. Символы '=' в конце необязательны."""
     text = text.strip()
     if not text or any(c not in _B64URL_ALPHABET for c in text.rstrip("=")):
         raise FormatError("строка не является Base64URL")
@@ -203,7 +212,7 @@ _B64URL_ALPHABET = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 
 @dataclass(frozen=True)
 class PayeeCode:
-    """Код получателя: тип ‖ payee_id ‖ имя в UTF-8 (до 32 байт)."""
+    """Содержимое QR-кода получателя: вид кода, идентификатор и имя в UTF-8."""
 
     payee_id: uuid.UUID
     name: str
@@ -235,17 +244,18 @@ class PayeeCode:
 
     @property
     def short_code(self) -> str:
-        """Короткий код для сверки: первые 4 символа идентификатора в hex, заглавными."""
+        """Короткий код для сверки вслух."""
         return short_code(self.payee_id)
 
 
 def short_code(participant_id: uuid.UUID) -> str:
+    """Возвращает первые 4 шестнадцатеричных символа идентификатора."""
     return participant_id.bytes.hex()[:4].upper()
 
 
 @dataclass(frozen=True)
 class TransactionCode:
-    """Код транзакции: тип ‖ транзакция (177) ‖ сертификат плательщика (174) = 352 байта."""
+    """Содержимое QR-кода платежа: вид кода, транзакция и сертификат плательщика."""
 
     transaction: Transaction
     certificate: Certificate
@@ -272,7 +282,7 @@ class TransactionCode:
         return cls.from_bytes(b64url_decode(text))
 
 
-# --- Запись локального журнала -------------------------------------------
+# --- Запись журнала ------------------------------------------------------
 
 DIRECTION_OUT = 0x01  # отправленный платеж
 DIRECTION_IN = 0x02  # полученный платеж
@@ -280,10 +290,10 @@ _DIRECTIONS = {"out": DIRECTION_OUT, "in": DIRECTION_IN}
 
 
 def entry_hash(prev_entry_hash: bytes, direction: str, tx_hash: bytes, recorded_at: int) -> bytes:
-    """entry_hash = SHA-256(prev_entry_hash ‖ направление ‖ tx_hash ‖ время записи).
+    """Вычисляет хеш записи журнала, который связывает ее с предыдущей.
 
-    Направление занимает 1 байт (0x01 — out, 0x02 — in), время записи 8 байт.
-    У первой записи журнала prev_entry_hash равен 32 нулевым байтам.
+    Формула: SHA-256(prev_entry_hash ‖ направление ‖ tx_hash ‖ время записи). Направление
+    занимает 1 байт, время 8 байт. Для первой записи prev_entry_hash равен ZERO_HASH.
     """
     if direction not in _DIRECTIONS:
         raise FormatError("направление должно быть 'out' или 'in'")
@@ -295,12 +305,14 @@ def entry_hash(prev_entry_hash: bytes, direction: str, tx_hash: bytes, recorded_
 
 @dataclass(frozen=True)
 class JournalEntry:
+    """Запись локального журнала."""
+
     index: int
     direction: str  # "out" или "in"
-    tx: bytes  # двоичная запись транзакции, 177 байт
+    tx: bytes  # транзакция в двоичном виде
     recorded_at: int
     entry_hash: bytes
-    payer_certificate: bytes | None = None  # для входящих, 174 байта
+    payer_certificate: bytes | None = None  # только у входящих платежей
 
     @property
     def tx_hash(self) -> bytes:
@@ -315,7 +327,7 @@ class JournalEntry:
         recorded_at: int,
         payer_certificate: bytes | None = None,
     ) -> "JournalEntry":
-        """Создать следующую запись журнала после prev (None — первая запись)."""
+        """Создает запись, которая продолжает журнал после prev, или первую, если prev не задан."""
         index = prev.index + 1 if prev else 0
         prev_hash = prev.entry_hash if prev else ZERO_HASH
         return cls(
@@ -328,7 +340,7 @@ class JournalEntry:
         )
 
 
-# --- Вспомогательное -----------------------------------------------------
+# --- Проверка значений ---------------------------------------------------
 
 def _check_int64(value: int, name: str) -> None:
     if not isinstance(value, int) or value < 0 or value > MAX_INT64:
