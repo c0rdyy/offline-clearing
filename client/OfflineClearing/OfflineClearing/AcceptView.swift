@@ -14,7 +14,8 @@ struct AcceptView: View {
     private enum Outcome: Equatable {
         case accepted(IncomingPayment)
         case duplicate(TransactionCode?)
-        case rejected(String, check: Int?)
+        /// Причина отказа, совет и номер непройденной проверки.
+        case rejected(String, advice: String?, check: Int?)
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -62,7 +63,7 @@ struct AcceptView: View {
         switch outcome {
         case let .accepted(payment):
             ResultScreen(stamp: ResultStamp(icon: .check, tone: .success), title: "Платёж принят",
-                         message: "Запись сохранена на устройстве.\nДеньги поступят после клиринга.",
+                         message: "Платёж сохранён на устройстве.\nДеньги поступят после расчёта.",
                          onClose: onDone) {
                 details(amount: payment.transaction.amount, payer: payment.payerShortCode,
                         seq: payment.transaction.seq, timeLabel: "Принят", time: payment.record.entry.recordedAt)
@@ -72,7 +73,7 @@ struct AcceptView: View {
             }
         case let .duplicate(code):
             ResultScreen(stamp: ResultStamp(icon: .alert, tone: .error), title: "Платёж уже принят",
-                         message: "Этот код уже отсканирован.\nПовторной записи в журнале нет.",
+                         message: "Этот код уже отсканирован.\nВторой раз платёж не записан.",
                          onClose: onDone) {
                 if let tx = code?.transaction {
                     details(amount: tx.amount, payer: shortCode(tx.payerId), seq: tx.seq,
@@ -82,13 +83,13 @@ struct AcceptView: View {
                 Button("Другой платёж", action: scanAgain).buttonStyle(.action(.softAccent))
                 Button("Готово", action: onDone).buttonStyle(.action())
             }
-        case let .rejected(reason, check):
+        case let .rejected(reason, advice, check):
             ResultScreen(stamp: ResultStamp(icon: .alert, tone: .error), title: "Платёж отклонён",
-                         message: "\(reason).\nПопросите плательщика проверить код.",
+                         message: [reason, advice].compactMap { $0 }.map { $0 + "." }.joined(separator: "\n"),
                          onClose: onDone) {
                 InfoCard(rows: [
                     InfoRow(label: "Проверка", value: check.map { "\($0) из 9" } ?? "Запись в журнал"),
-                    InfoRow(label: "В журнале", value: "Нет новой записи"),
+                    InfoRow(label: "В журнале", value: "Не записан"),
                 ])
             } actions: {
                 Button("Сканировать ещё", action: scanAgain).buttonStyle(.action())
@@ -132,9 +133,20 @@ struct AcceptView: View {
                 outcome = .duplicate(nil)
             }
         } catch let rejected as Rejected {
-            outcome = .rejected(rejected.message, check: rejected.check)
+            outcome = .rejected(rejected.message, advice: Self.advice(for: rejected.code), check: rejected.check)
         } catch {
-            outcome = .rejected("Не удалось записать платёж в журнал: \(error)", check: nil)
+            AppErrors.record(error)
+            outcome = .rejected("Не удалось записать платёж в журнал", advice: userMessage(for: error), check: nil)
+        }
+    }
+
+    /// Что делать получателю, если платеж не прошел проверку.
+    private static func advice(for code: Rejected.Code) -> String? {
+        switch code {
+        case .certificateExpired: return "Попросите плательщика синхронизироваться"
+        case .certificateNotYetValid: return "Проверьте время на обоих устройствах"
+        case .duplicate: return nil
+        default: return "Попросите плательщика проверить код"
         }
     }
 }

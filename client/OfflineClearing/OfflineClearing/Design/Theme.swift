@@ -24,7 +24,7 @@ enum Theme {
 
     // MARK: Дополнительные цвета
 
-    /// Светлый вариант основного цвета: кнопка «Получить», статус «На сервере».
+    /// Светлый вариант основного цвета: кнопка «Получить», статус «Отправлен».
     static let primarySoft = Color(hex: 0xE9EBFF)
     /// Текст на светлом варианте основного цвета.
     static let onPrimarySoft = Color(hex: 0x26276D)
@@ -33,7 +33,7 @@ enum Theme {
     static let onAvatar = Color(hex: 0x2F3061)
     /// Светлый фон для успешного результата и поступлений.
     static let doneSoft = Color(hex: 0xE1F7ED)
-    /// Светлый фон для статуса «На устройстве».
+    /// Светлый фон для статуса «Не отправлен».
     static let queuedSoft = Color(hex: 0xFFF1D8)
     /// Светлый фон для ошибок и опасных действий.
     static let errorSoft = Color(hex: 0xFEEFEA)

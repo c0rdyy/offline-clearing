@@ -49,7 +49,7 @@ enum RuFormat {
         "\(dayHeader(seconds, now: now)), \(time(seconds))"
     }
 
-    /// Выбирает форму слова для числа: 1 «запись», 3 «записи», 5 «записей».
+    /// Число и слово в нужной форме: 1 «запись», 3 «записи», 5 «записей».
     static func plural(_ count: Int, _ one: String, _ few: String, _ many: String) -> String {
         let tens = count % 100, units = count % 10
         if (11...14).contains(tens) { return "\(count) \(many)" }
@@ -60,5 +60,5 @@ enum RuFormat {
         }
     }
 
-    static func records(_ count: Int) -> String { plural(count, "запись", "записи", "записей") }
+    static func payments(_ count: Int) -> String { plural(count, "платёж", "платежа", "платежей") }
 }

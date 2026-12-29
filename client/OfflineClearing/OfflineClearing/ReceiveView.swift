@@ -81,15 +81,15 @@ struct ReceiveView: View {
                 let text = try QRContent.payee(id: id, name: name)
                 guard let image = QRImage.make(text, correction: .medium) else { return (nil, "") }
                 guard let read = QRImage.read(image).first else {
-                    return (image, "Код не читается с картинки")
+                    return (image, "QR-код не читается")
                 }
                 guard case let .payee(code) = try QRContent.parse(read),
                       code.payeeId == id, code.name == name else {
-                    return (image, "В коде не те данные")
+                    return (image, "В QR-коде не те данные")
                 }
                 return (image, "")
             } catch {
-                return (nil, "\(error)")
+                return (nil, userMessage(for: error))
             }
         }.value
     }

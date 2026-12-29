@@ -21,7 +21,7 @@ struct PaymentCodeView: View {
         BlueCodeScreen(title: "QR-код оплаты", details: MacDetails(rows: [
             InfoRow(label: "Получатель", value: payment.payeeName ?? payment.payeeShortCode),
             InfoRow(label: "Номер платежа", value: "№ \(payment.transaction.seq)"),
-        ], hint: "Запись уже в журнале. Покажите QR-код получателю и дождитесь подтверждения."),
+        ], hint: "Платёж уже в журнале. Покажите QR-код получателю и дождитесь подтверждения."),
                        onClose: onClose) {
             Text("\(payment.payeeName ?? "Получатель") · \(payment.payeeShortCode)")
                 .font(Theme.font(22, .bold)).tracking(-0.5)

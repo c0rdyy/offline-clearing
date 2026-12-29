@@ -5,17 +5,17 @@ import ClientJournal
 import ClientNetwork
 
 /// Причина, по которой синхронизация не началась.
-enum AppSyncError: Error, CustomStringConvertible {
+enum AppSyncError: UserFacingError {
     case notRegistered
     case keyMissing
     case autoSyncOff
 
-    var description: String {
+    var userMessage: String {
         switch self {
         case .notRegistered: return "Устройство не зарегистрировано"
         case .keyMissing: return "Ключ устройства не найден"
         case .autoSyncOff:
-            return "Автосинхронизация выключена: узел не знает ключа синхронизации. Включите ее на главном экране"
+            return "Автосинхронизация выключена. Включите её на главном экране"
         }
     }
 }
@@ -147,7 +147,12 @@ final class AppSyncController {
         let created = AutoSync(lastSuccessAt: AppJournal.lastSyncAt.map(TimeInterval.init),
                                sync: { [weak self] in
                                    guard let self else { throw CancellationError() }
-                                   return try await self.runSync()
+                                   do {
+                                       return try await self.runSync()
+                                   } catch {
+                                       AppErrors.record(error)
+                                       throw error
+                                   }
                                },
                                hasUnsyncedEntries: {
                                    // Если журнал не открылся, считаем,

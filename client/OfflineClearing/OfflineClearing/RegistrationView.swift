@@ -67,7 +67,7 @@ struct RegistrationView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
                 VStack(spacing: 23) {
-                    FormField(title: "Адрес узла") {
+                    FormField(title: "Адрес сервера") {
                         TextField("clearing.local", text: $nodeAddress)
                             .autocorrectionDisabled()
                             #if os(iOS)
@@ -118,7 +118,7 @@ struct RegistrationView: View {
                     if busy {
                         HStack(spacing: 10) {
                             ProgressView().controlSize(.small).tint(.white)
-                            Text("Связь с узлом…")
+                            Text("Связь с сервером…")
                         }
                     } else {
                         ActionLabel("Зарегистрироваться", icon: .faceid)
@@ -134,7 +134,7 @@ struct RegistrationView: View {
     private func register() {
         hint = ""
         guard let url = NodeClient.url(from: nodeAddress) else {
-            hint = "Введите адрес узла"
+            hint = "Введите адрес сервера"
             return
         }
         guard let amount = Money.parseRubles(reserve) else {
@@ -179,6 +179,6 @@ struct RegistrationView: View {
                               message: "\(error.description). Уменьшите резерв или пополните счёт у оператора.")
             return
         }
-        failure = Failure(title: "Не удалось зарегистрироваться", message: "\(error)")
+        failure = Failure(title: "Не удалось зарегистрироваться", message: "\(AppErrors.text(error)).")
     }
 }

@@ -115,10 +115,10 @@ struct JournalView: View {
     private var emptyState: some View {
         VStack(spacing: 0) {
             ResultStamp(icon: .clock, tone: .success)
-            Text("Записей пока нет")
+            Text("Платежей пока нет")
                 .textStyle(Theme.resultTitle).foregroundStyle(Theme.text)
                 .padding(.top, 35)
-            Text("Ваши первые платежи появятся здесь.\nЖурнал доступен и без сети.")
+            Text("Они появятся здесь.\nЖурнал доступен и без сети.")
                 .font(Theme.row).tracking(-0.33).foregroundStyle(Theme.secondary)
                 .multilineTextAlignment(.center).lineSpacing(3)
                 .padding(.top, 20)
@@ -134,17 +134,14 @@ struct JournalView: View {
     private var chainLine: some View {
         HStack(spacing: 10) {
             AppIcon(icon: .shield, size: 20)
-            Text(chainOK ? "Цепочка из \(RuFormat.records(items.count)) проверена" : chainText)
+            Text(chainText)
                 .font(Theme.bodyBold)
         }
         .foregroundStyle(chainOK ? Theme.done : Theme.error)
     }
 
     private var chainText: String {
-        guard chainOK else { return "Цепочка журнала нарушена: \(chainError)" }
-        let count = items.count
-        let all = RuFormat.plural(count, "Единственная запись", "Все \(count) записи", "Все \(count) записей")
-        return "Целостность журнала проверена. \(all) " + (count == 1 ? "на месте." : "связаны.")
+        chainOK ? "Журнал проверен, все платежи на месте." : "\(chainError)."
     }
 
     @ViewBuilder
@@ -185,13 +182,13 @@ struct JournalView: View {
     private func load() {
         do {
             let journal = try AppJournal.journal()
-            items = try journal.items()
+            items = try journal.items(rejected: AppJournal.rejectedIndexes)
             try journal.verifyChain()
             chainOK = true
             chainError = ""
         } catch {
             chainOK = false
-            chainError = "\(error)"
+            chainError = AppErrors.text(error)
         }
         loaded = true
     }
@@ -241,7 +238,7 @@ struct MacJournalTable: View {
                 .font(Theme.row).monospacedDigit().foregroundStyle(incoming ? Theme.done : Theme.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack {
-                StatusPill(status: item.status)
+                StatusPill(status: item.status, rejected: item.rejected)
                 Spacer()
                 AppIcon(icon: .chevron, size: 17).foregroundStyle(Theme.secondary)
             }
@@ -255,7 +252,7 @@ struct MacJournalTable: View {
 
 // MARK: - Подробности платежа
 
-/// Подробности платежа и этапы его обработки: на устройстве, на сервере, исполнен.
+/// Подробности платежа и этапы его обработки: сохранен, отправлен, зачислен.
 struct OperationDetailView: View {
     let profile: ParticipantProfile
     let index: Int64
@@ -323,7 +320,7 @@ struct OperationDetailView: View {
             reopened = try payer.reopen(seq: item.seq)
             if reopened == nil { error = "Код этого платежа показать нельзя: после него была другая оплата." }
         } catch {
-            self.error = "\(error)"
+            self.error = AppErrors.text(error)
         }
     }
 
@@ -339,15 +336,16 @@ struct OperationDetailView: View {
                 .padding(.top, 14)
             InfoCard(rows: [
                 InfoRow(label: "Время", value: RuFormat.dayTime(item.createdAt)),
-                InfoRow(label: "Запись в журнале", value: "\(item.index)"),
+                InfoRow(label: "Номер в журнале", value: "\(item.index)"),
             ])
             .padding(.top, 40)
             VStack(alignment: .leading, spacing: 0) {
-                stage("На устройстве", done: true, doneText: "Запись сохранена в журнале", waitText: "")
-                stage("На сервере", done: item.status != .unsynced,
-                      doneText: "Квитанция узла подтверждена", waitText: "Ожидает синхронизации")
-                stage("Исполнена", done: item.status == .cleared,
-                      doneText: "Расчёт завершён", waitText: "Ожидает клиринга")
+                stage("Сохранён", done: true, doneText: "Платёж записан в журнал", waitText: "")
+                stage("Отправлен", done: item.status != .unsynced,
+                      doneText: "Сервер получил платёж", waitText: "Ждёт синхронизации")
+                stage("Зачислен", done: item.status == .cleared,
+                      doneText: incoming ? "Деньги на вашем счёте" : "Деньги на счёте получателя",
+                      waitText: item.rejected ? "Сервер отклонил платёж" : "Ждёт расчёта")
             }
             .padding(.top, 34)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -372,13 +370,13 @@ struct OperationDetailView: View {
         .padding(.leading, 12)
         .frame(minHeight: 81, alignment: .top)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(done ? "выполнено" : "ожидает")
+        .accessibilityValue(done ? "выполнено" : "не выполнено")
     }
 
     private func load() {
         do {
-            item = try AppJournal.journal().items().first { $0.index == index }
-            error = item == nil ? "Запись № \(index) не найдена" : ""
+            item = try AppJournal.journal().items(rejected: AppJournal.rejectedIndexes).first { $0.index == index }
+            error = item == nil ? "Платёж не найден в журнале" : ""
             if let item, item.direction == .outgoing, item.status != .cleared,
                let payer = try? AppJournal.payer(for: profile) {
                 canReopen = payer.canReopen(seq: item.seq) && (try? payer.pending()) == nil
@@ -386,7 +384,7 @@ struct OperationDetailView: View {
                 canReopen = false
             }
         } catch {
-            self.error = "\(error)"
+            self.error = AppErrors.text(error)
         }
     }
 }

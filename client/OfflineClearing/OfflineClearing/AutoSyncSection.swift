@@ -51,8 +51,8 @@ struct AutoSyncSection: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Автосинхронизация выключена")
                         .font(Theme.bodyBold).tracking(-0.35).foregroundStyle(Theme.text)
-                    Text("Нужна связь с узлом и одно подтверждение Face ID или Touch ID. Потом журнал "
-                         + "уходит на узел сам: ключ синхронизации не может подписать платёж.")
+                    Text("Подтвердите один раз с Face ID или Touch ID, и платежи будут отправляться сами. "
+                         + "Потратить деньги без вашего подтверждения по-прежнему нельзя.")
                         .font(Theme.caption).tracking(-0.29).foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -92,7 +92,7 @@ struct AutoSyncSection: View {
                 // Сразу отправляем журнал новым ключом.
                 await AppSyncController.shared.automatic(.foreground)
             } catch {
-                self.error = "\(error)"
+                self.error = AppErrors.text(error)
             }
             busy = false
         }

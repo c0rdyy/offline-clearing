@@ -107,7 +107,7 @@ struct WalletView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Журнал").textStyle(Theme.sectionTitle).foregroundStyle(Theme.text)
                     Spacer()
-                    Button("Все записи") { open(.journal) }
+                    Button("Все платежи") { open(.journal) }
                         .font(Theme.footnote).foregroundStyle(Theme.primary)
                         .buttonStyle(.plain)
                 }
@@ -145,7 +145,7 @@ struct WalletView: View {
     @ViewBuilder
     private var recentList: some View {
         if recent.isEmpty {
-            Text("Записей пока нет. Первые платежи появятся здесь, журнал доступен и без сети.")
+            Text("Платежей пока нет. Они появятся здесь, журнал доступен и без сети.")
                 .font(Theme.footnote).foregroundStyle(Theme.secondary)
                 .padding(.vertical, 12)
         } else {
@@ -185,7 +185,8 @@ struct WalletView: View {
                             InfoRow(label: "Потрачено", value: Money.format(summary?.spent ?? 0)),
                             InfoRow(label: "Принято", value: Money.format(summary?.receivedTotal ?? 0)),
                             InfoRow(label: "Синхронизация", value: lastSyncShort),
-                            InfoRow(label: "В очереди", value: RuFormat.records(summary?.unsyncedCount ?? 0)),
+                            InfoRow(label: "Ждут отправки", value: RuFormat.payments(summary?.unsyncedCount ?? 0)),
+                            InfoRow(label: "Ждут зачисления", value: RuFormat.payments(summary?.awaitingCount ?? 0)),
                         ])
                         Button { route = .sync } label: {
                             ActionLabel(sync.state.running ? "Синхронизация…" : "Синхронизировать", icon: .sync)
@@ -201,7 +202,7 @@ struct WalletView: View {
                         .padding(.top, 20)
                 }
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Последние операции").textStyle(Theme.sectionTitle).foregroundStyle(Theme.text)
+                    Text("Последние платежи").textStyle(Theme.sectionTitle).foregroundStyle(Theme.text)
                     Spacer()
                     Button("Весь журнал   ›") { open(.journal) }
                         .font(Theme.bodyBold).foregroundStyle(Theme.primary)
@@ -234,7 +235,12 @@ struct WalletView: View {
         switch connection {
         case .online: text = "В сети"
         case .noNetwork: text = "Без сети"
-        case .nodeUnreachable: text = "Узел недоступен"
+        case .nodeUnreachable:
+            #if os(macOS)
+            text = "Нет связи с сервером"
+            #else
+            text = "Нет связи"
+            #endif
         }
         return HStack(spacing: 8) {
             AppIcon(icon: connection == .online ? .sync : .offline, size: 17)
@@ -242,14 +248,22 @@ struct WalletView: View {
         }
         .foregroundStyle(connection == .online ? Theme.secondary : Theme.queued)
         .animation(.easeOut(duration: 0.2), value: text)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(connection == .nodeUnreachable ? "Нет связи с сервером" : text)
     }
 
     @ViewBuilder
     private var balanceCard: some View {
         if let summary {
-            BalanceCard(available: Money.format(summary.available),
-                        caption: summary.expired ? "Сертификат истёк" : "из \(Money.format(summary.spendCap))",
-                        validUntil: summary.expired ? "Обновите сертификат" : "До \(RuFormat.dayTime(summary.validUntil))")
+            if summary.expired {
+                BalanceCard(title: "Оплата без сети приостановлена", available: Money.format(summary.available),
+                            caption: "остаток из \(Money.format(summary.spendCap))",
+                            validUntil: "Нужна синхронизация", icon: .sync)
+            } else {
+                BalanceCard(available: Money.format(summary.available),
+                            caption: "из \(Money.format(summary.spendCap))",
+                            validUntil: "Действует до \(RuFormat.dayTime(summary.validUntil))")
+            }
         } else if !summaryError.isEmpty {
             NoticeCard(icon: .alert, text: summaryError, tone: .error)
         } else {
@@ -274,7 +288,7 @@ struct WalletView: View {
                 Task { _ = await sync.manual() }
             } label: {
                 NoticeCard(icon: .alert,
-                           text: message + "\nАвтосинхронизация остановлена. Нажмите, чтобы повторить.",
+                           text: message + ".\nАвтосинхронизация остановлена. Нажмите, чтобы повторить.",
                            tone: .error)
             }
             .buttonStyle(.plain)
@@ -282,7 +296,7 @@ struct WalletView: View {
         }
     }
 
-    /// Время последней синхронизации и число неотправленных записей.
+    /// Время последней синхронизации и что происходит с платежами.
     private var syncCard: some View {
         Button { route = .sync } label: {
             HStack(spacing: 17) {
@@ -295,7 +309,8 @@ struct WalletView: View {
                     Text("Синхронизация").font(Theme.bodyBold).tracking(-0.35).foregroundStyle(Theme.text)
                     TimelineView(.periodic(from: .now, by: 30)) { _ in
                         Text(syncSubtitle).font(Theme.caption).tracking(-0.29)
-                            .foregroundStyle(Theme.secondary).lineLimit(1)
+                            .foregroundStyle(Theme.secondary).lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
                 }
                 Spacer(minLength: 8)
@@ -312,7 +327,7 @@ struct WalletView: View {
     /// Короткое описание состояния синхронизации.
     private var syncSubtitle: String {
         if sync.state.running { return "Синхронизация…" }
-        if expired { return "Нужен новый сертификат" }
+        if expired { return "Синхронизируйтесь, чтобы платить" }
         // Оплата подписана, но ее код еще не показан получателю.
         if pending != nil { return "Оплата ждёт показа кода" }
         var parts: [String] = []
@@ -322,15 +337,7 @@ struct WalletView: View {
         } else {
             parts.append("Ещё не было")
         }
-        let queued = summary?.unsyncedCount ?? 0
-        if queued > 0 {
-            parts.append("\(RuFormat.records(queued)) в очереди")
-        } else if let report = AppJournal.syncState.load().lastReport,
-                  !recent.isEmpty, recent.allSatisfy({ $0.status == .cleared }) {
-            parts.append("Клиринг № \(report.runId) завершён")
-        } else {
-            parts.append(recent.isEmpty ? "Записей нет" : "Все записи на сервере")
-        }
+        if let summary { parts.append(summary.paymentsText) }
         if !autoSyncEnabled { parts.append("вручную") }
         return parts.joined(separator: " · ")
     }
@@ -347,13 +354,14 @@ struct WalletView: View {
             let journal = try AppJournal.journal()
             summary = try AccountSummary.make(journal: journal,
                                               certificate: try profile.parsedCertificate(),
-                                              lastSyncAt: AppJournal.lastSyncAt, now: AppJournal.now)
-            recent = Array(try journal.items().prefix(5))
+                                              lastSyncAt: AppJournal.lastSyncAt,
+                                              rejected: AppJournal.rejectedIndexes, now: AppJournal.now)
+            recent = Array(try journal.items(rejected: AppJournal.rejectedIndexes).prefix(5))
             pending = try? AppJournal.payer(for: profile).pending()
             summaryError = ""
         } catch {
             summary = nil
-            summaryError = "\(error)"
+            summaryError = AppErrors.text(error)
         }
     }
 

@@ -3,7 +3,7 @@ import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
-/// Синхронизация вручную: очередь записей, отправка журнала и ее результат.
+/// Синхронизация вручную: какие платежи ждут отправки, сама отправка и ее результат.
 ///
 /// Обычно журнал отправляется сам. Если ключа синхронизации нет, каждый запрос подписывает
 /// ключ платежей с подтверждением Face ID или Touch ID.
@@ -25,7 +25,9 @@ struct SyncView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var outcome: SyncOutcome?
     @State private var phase = Phase.idle
-    @State private var unsynced = 0
+    @State private var summary: AccountSummary?
+    /// Платежи из журнала. По ним отклоненной записи сопоставляется сумма.
+    @State private var items: [JournalItem] = []
     @State private var state = SyncState()
     @State private var showReport = false
     @State private var showSuspended = false
@@ -36,6 +38,8 @@ struct SyncView: View {
     }
 
     private var busy: Bool { AppSyncController.shared.state.running }
+    private var unsynced: Int { summary?.unsyncedCount ?? 0 }
+    private var awaiting: Int { summary?.awaitingCount ?? 0 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -55,15 +59,18 @@ struct SyncView: View {
                         .padding(.top, 14)
                     InfoCard(rows: mainRows).padding(.top, 36)
                     if phase == .done, let outcome {
-                        InfoCard(rows: resultRows(outcome)).padding(.top, 12)
+                        if let certificate = outcome.certificate {
+                            InfoCard(rows: [InfoRow(label: "Оплата без сети до",
+                                                    value: RuFormat.dayTime(certificate.validUntil))])
+                                .padding(.top, 12)
+                        }
                         ForEach(outcome.rejected, id: \.index) { item in
-                            NoticeCard(icon: .alert, text: "Запись \(item.index) отклонена: \(item.message)",
-                                       tone: .error)
+                            NoticeCard(icon: .alert, text: rejectedText(item), tone: .error)
                                 .padding(.top, 12)
                         }
                     }
                     if state.lastReport != nil && phase != .done {
-                        Button { showReport = true } label: { ActionLabel(reportTitle, icon: .clock) }
+                        Button { showReport = true } label: { ActionLabel("Последний расчёт", icon: .clock) }
                             .buttonStyle(.action(.outline))
                             .padding(.top, 16)
                     }
@@ -74,7 +81,7 @@ struct SyncView: View {
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: 12) {
                 if phase == .done, outcome?.newReport != nil {
-                    Button { showReport = true } label: { ActionLabel("Итоги клиринга", icon: .clock) }
+                    Button { showReport = true } label: { ActionLabel("Итоги расчёта", icon: .clock) }
                         .buttonStyle(.action(.softAccent))
                 }
                 mainButton
@@ -95,7 +102,7 @@ struct SyncView: View {
             }
         }
         .navigationDestination(isPresented: $showSuspended) {
-            SuspendedView(message: outcome?.suspendedMessage) { showSuspended = false }
+            SuspendedView(message: outcome?.suspendedMessage ?? Synchronizer.suspendedMessage) { showSuspended = false }
         }
         .animation(Theme.pushTransition, value: phase)
         .animation(Theme.pushTransition, value: busy)
@@ -124,61 +131,51 @@ struct SyncView: View {
     }
 
     private var title: String {
-        if busy { return "Передача журнала" }
+        if busy { return unsynced > 0 ? "Отправляем платежи" : "Обновляем данные" }
         switch phase {
-        case .failed: return "Узел недоступен"
+        case .failed: return "Нет связи с сервером"
         case .attention: return "Нужно ваше внимание"
-        case .done: return "Журнал принят"
-        case .idle: return unsynced > 0 ? "\(RuFormat.records(unsynced)) в очереди" : "Очередь пуста"
+        case .done: return "Данные обновлены"
+        case .idle:
+            if unsynced > 0 { return "Ждут отправки: \(unsynced)" }
+            return items.isEmpty ? "Платежей пока нет" : "Все платежи отправлены"
         }
     }
 
     private var message: String {
         if busy {
-            return unsynced > 0
-                ? "Отправляем \(RuFormat.records(unsynced)) одним пакетом.\nОжидаем подписанную квитанцию."
-                : "Запрашиваем у узла новый сертификат\nи итоги клиринга."
+            return "Ждём ответа сервера."
         }
         switch phase {
         case .failed(let reason):
-            return "Записи остались на устройстве.\nПовторите попытку, когда появится сеть.\n\(reason)"
+            return "Платежи сохранены на устройстве.\nПовторите, когда появится сеть.\n\(reason)."
         case .attention(let reason):
             return reason
         case .done:
-            if let outcome, outcome.newReport != nil {
-                return "Подпись квитанции проверена.\nПолучены итоги нового клиринга."
-            }
-            return "Подпись квитанции проверена.\nОжидаем клиринга."
+            guard let summary else { return "" }
+            return awaiting > 0
+                ? "\(summary.paymentsText).\nЭто произойдёт при следующем расчёте."
+                : "\(summary.paymentsText)."
         case .idle:
+            // Участник приостановлен или журнал не совпал с сервером: синхронизация это не исправит.
+            if let attention = AppSyncController.shared.state.attention { return "\(attention)." }
             return unsynced > 0
-                ? "Подключитесь к сети, чтобы передать\nзаписи и обновить сертификат."
-                : "Все записи на сервере. Синхронизация\nобновит сертификат и итоги клиринга."
+                ? "Подключитесь к сети и синхронизируйтесь,\nчтобы их отправить."
+                : "Синхронизация обновит баланс\nи продлит оплату без сети."
         }
     }
 
     private var mainRows: [InfoRow] {
         [
             InfoRow(label: "Последняя синхронизация", value: state.lastSyncAt.map(lastSync) ?? "Ещё не было"),
-            InfoRow(label: "В очереди", value: unsynced > 0 ? RuFormat.records(unsynced) : "0"),
+            InfoRow(label: "Ждут отправки", value: RuFormat.payments(unsynced)),
+            InfoRow(label: "Ждут зачисления", value: RuFormat.payments(awaiting)),
         ]
     }
 
-    private func resultRows(_ outcome: SyncOutcome) -> [InfoRow] {
-        var rows = [
-            InfoRow(label: "Отправлено записей", value: "\(outcome.acceptedCount) из \(outcome.sentEntries)"),
-            InfoRow(label: "Новых для узла", value: "\(outcome.stored)"),
-            InfoRow(label: "Уже были на узле", value: "\(outcome.duplicates)"),
-        ]
-        if let cert = outcome.certificate {
-            rows.append(InfoRow(label: "Новый сертификат", value: "№ \(cert.serial)"))
-            rows.append(InfoRow(label: "Действует до", value: RuFormat.dayTime(cert.validUntil)))
-        }
-        return rows
-    }
-
-    private var reportTitle: String {
-        guard let report = state.lastReport else { return "Последний клиринг" }
-        return "Последний клиринг № \(report.runId)"
+    private func rejectedText(_ entry: SyncResponse.RejectedEntry) -> String {
+        let amount = items.first { $0.index == entry.index }.map { " на \(Money.format($0.amount))" } ?? ""
+        return "Платёж\(amount) отклонён: \(entry.userMessage)."
     }
 
     @ViewBuilder
@@ -235,16 +232,25 @@ struct SyncView: View {
 
     private func refresh() {
         state = AppJournal.syncState.load()
-        unsynced = (try? AppJournal.journal().unsyncedCount()) ?? 0
+        items = (try? AppJournal.journal().items(rejected: AppJournal.rejectedIndexes)) ?? []
+        // Экран мог получить профиль до синхронизации, поэтому сертификат берем из сохраненного.
+        let current = AppProfile.load() ?? profile
+        if let journal = try? AppJournal.journal(), let certificate = try? current.parsedCertificate() {
+            summary = try? AccountSummary.make(journal: journal, certificate: certificate,
+                                               lastSyncAt: AppJournal.lastSyncAt,
+                                               rejected: AppJournal.rejectedIndexes, now: AppJournal.now)
+        }
         if outcome == nil, let last = AppSyncController.shared.lastOutcome {
             outcome = last
         }
     }
 }
 
-// MARK: - Итоги клиринга
+// MARK: - Итоги расчета
 
-/// Итоги клиринга для участника: позиция, состояние счета после расчета и переводы.
+/// Итоги клиринга для участника: сколько заплачено и получено, остатки и переводы.
+///
+/// Номер сеанса показывает «Служебное».
 struct ClearingReportView: View {
     let report: ClearingReport
     let ownId: UUID
@@ -255,11 +261,11 @@ struct ClearingReportView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            NavHeader(title: "Итоги клиринга") { dismiss() }
+            NavHeader(title: "Итоги расчёта") { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("Сеанс № \(report.runId)").font(Theme.body)
+                        Text("Ваш итог").font(Theme.body)
                         Text(signed(report.net))
                             .font(Theme.font(44, .bold)).tracking(-1.8).monospacedDigit()
                             .padding(.top, 14)
@@ -272,7 +278,7 @@ struct ClearingReportView: View {
                     .frame(maxWidth: .infinity, minHeight: 172, alignment: .leading)
                     .background { WaveCardBackground() }
                     .padding(.top, Theme.pageTop(26))
-                    section("Позиция")
+                    section("Ваши платежи")
                     InfoCard(rows: [
                         InfoRow(label: "Заплачено", value: Money.format(report.paid)),
                         InfoRow(label: "Получено", value: Money.format(report.received)),
@@ -288,7 +294,7 @@ struct ClearingReportView: View {
                         InfoCard(rows: report.transfers.map(transferRow))
                     }
                     if let clearedCount {
-                        Text("Исполнено записей · \(clearedCount)")
+                        Text("Зачислено платежей · \(clearedCount)")
                             .font(Theme.font(14, .bold)).foregroundStyle(Theme.done)
                             .frame(maxWidth: .infinity)
                             .padding(.top, 24)
@@ -328,19 +334,19 @@ struct ClearingReportView: View {
     }
 }
 
-// MARK: - Оплата приостановлена
+// MARK: - Доступ приостановлен
 
-/// Сообщение о том, что оператор приостановил оплату. Передавать журнал при этом можно.
+/// Сообщение о том, что оператор приостановил участника. Передавать журнал при этом можно.
 struct SuspendedView: View {
-    let message: String?
+    let message: String
     var onBack: () -> Void
 
     var body: some View {
-        ResultScreen(stamp: ResultStamp(icon: .alert, tone: .error), title: "Оплата недоступна",
-                     message: message ?? "Оператор приостановил оплату.\nВы можете передать журнал на сервер.",
+        ResultScreen(stamp: ResultStamp(icon: .alert, tone: .error), title: "Доступ приостановлен",
+                     message: "\(message).\nОбратитесь к оператору. Отправлять платежи на сервер можно.",
                      onClose: onBack) {
             InfoCard(rows: [
-                InfoRow(label: "Сертификат", value: "Не выдан"),
+                InfoRow(label: "Оплата без сети", value: "Не продлевается"),
                 InfoRow(label: "Пополнение", value: "Недоступно"),
             ])
         } actions: {

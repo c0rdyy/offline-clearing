@@ -44,6 +44,9 @@ enum AppJournal {
     /// Время последней успешной синхронизации с узлом.
     static var lastSyncAt: Int64? { syncState.load().lastSyncAt }
 
+    /// Номера записей, которые отклонил узел.
+    static var rejectedIndexes: Set<Int64> { syncState.load().rejectedIndexes ?? [] }
+
     /// Текущее время устройства в секундах Unix. Оплата идет без сети, другого времени нет.
     static var now: Int64 { Int64(Date().timeIntervalSince1970) }
 }

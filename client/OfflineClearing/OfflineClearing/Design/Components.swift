@@ -323,31 +323,35 @@ struct InfoCard: View {
 
 // MARK: - Статусы записей
 
-/// Цветная метка со статусом записи журнала.
+/// Цветная метка со статусом платежа.
 struct StatusPill: View {
     let status: JournalStatus
+    /// Отклонил ли узел этот платеж.
+    var rejected = false
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(Self.color(status)).frame(width: 6, height: 6)
-            Text(Self.title(status)).font(Theme.small).tracking(-0.26)
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(title).font(Theme.small).tracking(-0.26)
         }
-        .foregroundStyle(Self.color(status))
+        .foregroundStyle(color)
         .padding(.horizontal, 10)
         .frame(height: 24)
-        .background(Self.background(status), in: RoundedRectangle(cornerRadius: 9))
+        .background(background, in: RoundedRectangle(cornerRadius: 9))
     }
 
     /// Название статуса для пользователя.
-    static func title(_ status: JournalStatus) -> String {
+    private var title: String {
+        if rejected { return "Отклонён" }
         switch status {
-        case .unsynced: return "На устройстве"
-        case .synced: return "На сервере"
-        case .cleared: return "Исполнена"
+        case .unsynced: return "Не отправлен"
+        case .synced: return "Отправлен"
+        case .cleared: return "Зачислен"
         }
     }
 
-    static func color(_ status: JournalStatus) -> Color {
+    private var color: Color {
+        if rejected { return Theme.error }
         switch status {
         case .unsynced: return Theme.queued
         case .synced: return Theme.primary
@@ -355,7 +359,8 @@ struct StatusPill: View {
         }
     }
 
-    static func background(_ status: JournalStatus) -> Color {
+    private var background: Color {
+        if rejected { return Theme.errorSoft }
         switch status {
         case .unsynced: return Theme.queuedSoft
         case .synced: return Theme.primarySoft
@@ -386,6 +391,7 @@ struct JournalRowView: View {
     let amount: Int64
     let incoming: Bool
     var status: JournalStatus? = nil
+    var rejected = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -399,7 +405,7 @@ struct JournalRowView: View {
                 Text(Self.signed(amount))
                     .font(Theme.amountRow).tracking(-0.37)
                     .foregroundStyle(incoming ? Theme.done : Theme.text)
-                if let status { StatusPill(status: status) }
+                if let status { StatusPill(status: status, rejected: rejected) }
             }
         }
         .padding(.vertical, 12)
@@ -629,15 +635,18 @@ extension ResultScreen where Content == EmptyView {
 
 /// Карточка с остатком, доступным для оплаты без сети.
 struct BalanceCard: View {
+    var title = "Доступно без сети"
     let available: String
-    /// Пояснение под суммой: размер резерва или сообщение об истекшем сертификате.
+    /// Пояснение под суммой: размер лимита.
     let caption: String
-    /// До какого времени действует сертификат или просьба его обновить.
+    /// До какого времени можно платить без сети или что сделать, чтобы это снова стало возможно.
     let validUntil: String
+    /// Значок рядом со сроком.
+    var icon = Icon.shield
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Доступно без сети").font(Theme.body).tracking(-0.35)
+            Text(title).font(Theme.body).tracking(-0.35)
             Text(available)
                 .textStyle(Theme.amountHero)
                 .lineLimit(1).minimumScaleFactor(0.6)
@@ -645,7 +654,7 @@ struct BalanceCard: View {
             Text(caption).font(Theme.font(15)).tracking(-0.33)
             Spacer(minLength: 16)
             HStack(spacing: 7) {
-                AppIcon(icon: .shield, size: 17)
+                AppIcon(icon: icon, size: 17)
                 Text(validUntil).font(Theme.captionBold).tracking(-0.29)
             }
         }
@@ -684,15 +693,15 @@ struct DesignSystemPreview: View {
                     swatch("Текст", Theme.text)
                     swatch("Подписи", Theme.secondary)
                     swatch("Поверхность", Theme.surface)
-                    swatch("В очереди", Theme.queued)
-                    swatch("Исполнено", Theme.done)
+                    swatch("Не отправлен", Theme.queued)
+                    swatch("Зачислен", Theme.done)
                     swatch("Ошибка", Theme.error)
                 }
                 Text(FontRegistry.available.isEmpty ? "Inter не найден, системный шрифт" : "Inter подключен")
                     .font(Theme.caption).foregroundStyle(Theme.secondary)
                 Text("7 500 ₽").textStyle(Theme.amountHero)
 
-                BalanceCard(available: "7 500 ₽", caption: "из 10 000 ₽", validUntil: "До 23 дек., 09:00")
+                BalanceCard(available: "7 500 ₽", caption: "из 10 000 ₽", validUntil: "Действует до 23 дек., 09:00")
                 HStack(spacing: 11) {
                     Button {} label: { ActionLabel("Оплатить", icon: .pay) }.buttonStyle(.action(.dark))
                     Button {} label: { ActionLabel("Получить", icon: .receive) }.buttonStyle(.action(.soft))
@@ -711,12 +720,12 @@ struct DesignSystemPreview: View {
                     JournalRowView(title: "От 83A9", subtitle: "19:20", amount: 65_000,
                                    incoming: true, status: .cleared)
                 }
-                NoticeCard(icon: .shield, text: "Целостность журнала проверена.\nВсе 5 записей связаны.",
+                NoticeCard(icon: .shield, text: "Журнал проверен, все платежи на месте.",
                            tone: .success)
                 InfoCard(rows: [
                     InfoRow(label: "Плательщик", value: "A013"),
                     InfoRow(label: "Номер платежа", value: "№ 3"),
-                    InfoRow(label: "Открытый ключ", value: "Подробнее  ›", action: {}),
+                    InfoRow(label: "Сертификат", value: "Подробнее  ›", action: {}),
                 ])
                 HStack(spacing: 16) {
                     ResultStamp(icon: .check, tone: .success)
@@ -743,7 +752,7 @@ struct DesignSystemPreview: View {
 
 #Preview("Экран результата") {
     ResultScreen(stamp: ResultStamp(icon: .check), title: "Платёж принят",
-                 message: "Запись сохранена на устройстве.\nДеньги поступят после клиринга.",
+                 message: "Платёж сохранён на устройстве.\nДеньги поступят после расчёта.",
                  onClose: {}) {
         VStack(spacing: 20) {
             Text("+1 200 ₽").textStyle(Theme.amountLarge)
@@ -767,6 +776,7 @@ extension JournalRowView {
                   subtitle: subtitle,
                   amount: incoming ? item.amount : -item.amount,
                   incoming: incoming,
-                  status: showStatus ? item.status : nil)
+                  status: showStatus ? item.status : nil,
+                  rejected: item.rejected)
     }
 }

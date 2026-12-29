@@ -3,14 +3,15 @@ import ClearingProtocol
 import ClientJournal
 import ClientNetwork
 
-/// «Служебное»: проверки сканера, ключа и журнала, замеры и сброс регистрации.
+/// «Служебное»: номера сертификата и клиринга, проверки сканера, ключа и журнала, замеры
+/// и сброс регистрации.
 ///
 /// На iPhone открывается из профиля или с экрана регистрации, на Mac из боковой панели.
 struct ServiceView: View {
     @Binding var profile: ParticipantProfile?
     var showsBack = true
 
-    private enum Route: Hashable { case scan, key, journal, measure, sync }
+    private enum Route: Hashable { case certificate, exchange, scan, key, journal, measure, sync }
 
     /// Причина, по которой регистрацию нельзя сбросить.
     private struct ResetBlock: Equatable {
@@ -30,7 +31,7 @@ struct ServiceView: View {
                 ResultScreen(stamp: ResultStamp(icon: .alert, tone: .error), title: "Сброс недоступен",
                              message: block.message, onClose: { resetBlock = nil }) {
                     if block.unsynced > 0 {
-                        InfoCard(rows: [InfoRow(label: "Не передано", value: RuFormat.records(block.unsynced))])
+                        InfoCard(rows: [InfoRow(label: "Ждут отправки", value: RuFormat.payments(block.unsynced))])
                     }
                 } actions: {
                     if block.unsynced > 0, profile != nil {
@@ -52,6 +53,10 @@ struct ServiceView: View {
         #endif
         .navigationDestination(item: $route) { route in
             switch route {
+            case .certificate:
+                if let profile { CertificateView(profile: profile) }
+            case .exchange:
+                NodeExchangeView(profile: profile)
             case .scan:
                 ScanCheckView()
             case .key:
@@ -91,6 +96,8 @@ struct ServiceView: View {
                     InfoCard(rows: infoRows).padding(.top, 24)
                     #endif
                     VStack(spacing: 16) {
+                        if profile != nil { link("Сертификат", icon: .shield, to: .certificate) }
+                        link("Обмен с узлом", icon: .sync, to: .exchange)
                         link("Проверка сканера", icon: .scan, to: .scan)
                         link("Ключ устройства", icon: .lock, to: .key)
                         link("Проверка журнала", icon: .clock, to: .journal)
@@ -127,14 +134,20 @@ struct ServiceView: View {
             .buttonStyle(.action(.outline))
     }
 
-    /// Сведения об узле, версии и размерах записей протокола.
+    /// Адрес узла, номера сертификата и клиринга, версия и размеры записей протокола.
     private var infoRows: [InfoRow] {
         var rows = [
             InfoRow(label: "Версия протокола", value: "\(protocolVersion)"),
-            InfoRow(label: "Сертификат", value: bytes(Certificate.size)),
-            InfoRow(label: "Транзакция", value: bytes(ClearingProtocol.Transaction.size)),
-            InfoRow(label: "Код транзакции", value: bytes(TransactionCode.size)),
+            InfoRow(label: "Размер сертификата", value: bytes(Certificate.size)),
+            InfoRow(label: "Размер транзакции", value: bytes(ClearingProtocol.Transaction.size)),
+            InfoRow(label: "Размер кода транзакции", value: bytes(TransactionCode.size)),
         ]
+        if let report = AppJournal.syncState.load().lastReport {
+            rows.insert(InfoRow(label: "Последний клиринг", value: "№ \(report.runId)"), at: 0)
+        }
+        if let certificate = try? profile?.parsedCertificate() {
+            rows.insert(InfoRow(label: "Сертификат", value: "№ \(certificate.serial)"), at: 0)
+        }
         if let url = profile?.nodeURL {
             let host = url.host ?? url.absoluteString
             rows.insert(InfoRow(label: "Адрес узла", value: url.port.map { "\(host):\($0)" } ?? host), at: 0)
@@ -143,7 +156,7 @@ struct ServiceView: View {
     }
 
     private func bytes(_ count: Int) -> String {
-        "\(count) " + RuFormat.plural(count, "байт", "байта", "байт")
+        RuFormat.plural(count, "байт", "байта", "байт")
     }
 
     /// Сбрасывает регистрацию, если в журнале нет незавершенной оплаты и неотправленных записей.
@@ -159,7 +172,7 @@ struct ServiceView: View {
                 return
             }
             guard unsynced == 0 else {
-                resetBlock = ResetBlock(message: "Сначала передайте все записи на сервер,\nиначе эти платежи не дойдут до узла.",
+                resetBlock = ResetBlock(message: "Сначала синхронизируйтесь,\nиначе неотправленные платежи пропадут.",
                                         unsynced: unsynced)
                 return
             }

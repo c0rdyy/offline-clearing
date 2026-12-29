@@ -1,7 +1,5 @@
 import SwiftUI
 import os
-import LocalAuthentication
-import Security
 import ClearingProtocol
 import ClientCrypto
 import ClientJournal
@@ -326,7 +324,7 @@ struct PayView: View {
             message = error.message
             return
         } catch {
-            message = "\(error)"
+            message = AppErrors.text(error)
             return
         }
 
@@ -357,31 +355,16 @@ struct PayView: View {
                 } catch let error as PaymentError {
                     message = error.message
                 } catch {
-                    if Self.isCancelled(error) {
+                    if isCancelledByUser(error) {
                         show(.failed(payee, title: "Подпись отменена",
                                      message: "Платёж не создан.\nОстаток лимита не изменился."))
                     } else {
                         show(.failed(payee, title: "Подпись не выполнена",
-                                     message: "Платёж не создан, остаток лимита не изменился. \(error)"))
+                                     message: "Платёж не создан, остаток лимита не изменился.\n\(AppErrors.text(error))."))
                     }
                 }
             }
         }
-    }
-
-    /// Отменил ли пользователь подтверждение Face ID или Touch ID, либо его прервала система.
-    private static func isCancelled(_ error: Error) -> Bool {
-        var current: NSError? = error as NSError
-        while let ns = current {
-            if ns.domain == LAErrorDomain,
-               [LAError.userCancel.rawValue, LAError.systemCancel.rawValue, LAError.appCancel.rawValue,
-                LAError.userFallback.rawValue].contains(ns.code) {
-                return true
-            }
-            if ns.domain == NSOSStatusErrorDomain, ns.code == Int(errSecUserCanceled) { return true }
-            current = ns.userInfo[NSUnderlyingErrorKey] as? NSError
-        }
-        return false
     }
 
     private func finish(_ payment: OutgoingPayment) {
