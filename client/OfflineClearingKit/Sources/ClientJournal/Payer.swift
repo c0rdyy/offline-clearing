@@ -129,10 +129,10 @@ public final class Payer {
         }
         guard amount > 0 else { throw PaymentError(.invalidAmount, "Сумма должна быть больше нуля") }
         guard now >= certificate.validFrom else {
-            throw PaymentError(.certificateNotYetValid, "Срок действия сертификата еще не наступил")
+            throw PaymentError(.certificateNotYetValid, "Срок оплаты без сети ещё не начался. Проверьте время на устройстве")
         }
         guard now <= certificate.validUntil else {
-            throw PaymentError(.certificateExpired, "Сертификат истек, выполните синхронизацию")
+            throw PaymentError(.certificateExpired, "Срок оплаты без сети истёк. Синхронизируйтесь, чтобы платить")
         }
         guard amount <= (try available()) else {
             throw PaymentError(.limitExceeded, "Сумма превышает остаток лимита")
@@ -154,7 +154,7 @@ public final class Payer {
     public func sign(signer: TransactionSigner, payee: PayeeCode, amount: Int64, now: Int64) throws -> Transaction {
         if let pending = try pending() {
             throw PaymentError(.pendingPayment,
-                               "Есть незавершенная оплата на \(Money.format(pending.transaction.amount)): покажите ее код")
+                               "Есть незавершённая оплата на \(Money.format(pending.transaction.amount)): покажите её код")
         }
         try check(payeeId: payee.payeeId, amount: amount, now: now)
         return try createPayment(signer: signer, certificate: certificate,

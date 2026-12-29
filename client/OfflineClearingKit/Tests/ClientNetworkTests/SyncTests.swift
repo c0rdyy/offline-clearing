@@ -19,6 +19,8 @@ final class FakeNode: SyncTransport {
     var now: Int64 = 1_760_000_000
     var participant: (id: UUID, publicKey: Data, spendCap: Int64)?
     var nextClearingAt: Int64?
+    /// Номера записей, которые узел отклоняет.
+    var rejects: Set<Int64> = []
     /// Вид ключа, которым подписан каждый запрос.
     var keys: [RequestKey.Kind] = []
     private var serial: UInt32 = 1
@@ -31,13 +33,18 @@ final class FakeNode: SyncTransport {
             throw NodeClientError.syncGap(expectedFrom: expected, message: "Узел ожидает записи с \(expected)")
         }
         var stored = 0, duplicates = 0
+        var rejected: [SyncResponse.RejectedEntry] = []
         for entry in request.entries {
             if entry.index < expected {
                 XCTAssertEqual(entries[Int(entry.index)].entryHash, entry.entryHash)
                 duplicates += 1
             } else if entry.index == Int64(entries.count) {
                 entries.append(entry)
-                stored += 1
+                if rejects.contains(entry.index) {
+                    rejected.append(.init(index: entry.index, code: "not_own_entry", message: "Отклонена"))
+                } else {
+                    stored += 1
+                }
             }
         }
         if loseNextResponse {
@@ -58,7 +65,7 @@ final class FakeNode: SyncTransport {
         }
         return SyncResponse(receipt: .init(raw: try receipt.toBytes()), status: status,
                             statusMessage: status == "suspended" ? "Участник приостановлен" : nil,
-                            certificate: certificate, stored: stored, duplicates: duplicates, rejected: [],
+                            certificate: certificate, stored: stored, duplicates: duplicates, rejected: rejected,
                             clearingReport: report, nextClearingAt: nextClearingAt)
     }
 
@@ -228,7 +235,39 @@ final class SyncTests: XCTestCase {
                                      clearedTxHashes: [hashes[0], hashes[1], hashes[2]])
         let second = try await synchronizer().run(profile: profile, signer: key)
         XCTAssertEqual(second.clearedRecords.map(\.index), [1, 2])
-        XCTAssertEqual(Notices.cleared(second.clearedRecords)?.body, "Исполнено 2 платежа, списано 2 ₽")
+        XCTAssertEqual(Notices.cleared(second.clearedRecords)?.body, "2 платежа: заплачено 2 ₽")
+    }
+
+    /// Отклоненный платеж не числится среди ожидающих и помнится после следующих синхронизаций.
+    @MainActor
+    func testRejectedPaymentIsNotAwaiting() async throws {
+        try pay(3)
+        node.rejects = [1]
+        let outcome = try await synchronizer(batch: 2).run(profile: profile, signer: key)
+        XCTAssertEqual(outcome.rejected.map(\.index), [1])
+        XCTAssertEqual(outcome.rejected.first?.userMessage, "он относится к другой регистрации")
+        _ = try await synchronizer().run(profile: profile, signer: key)
+        let rejected = try XCTUnwrap(state.load().rejectedIndexes)
+        XCTAssertEqual(rejected, [1])
+        let summary = try AccountSummary.make(journal: journal, certificate: cert, lastSyncAt: nil,
+                                              rejected: rejected, now: node.now)
+        XCTAssertEqual(summary.awaitingCount, 2)
+        XCTAssertEqual(summary.rejectedCount, 1)
+        XCTAssertEqual(summary.paymentsText, "Ждут зачисления: 2")
+        XCTAssertEqual(try journal.items(rejected: rejected).map(\.rejected), [false, true, false])
+
+        // После восстановления узла из копии та же запись проходит проверку.
+        node.entries = []
+        node.rejects = []
+        _ = try await synchronizer().run(profile: profile, signer: key)
+        XCTAssertEqual(state.load().rejectedIndexes, [])
+    }
+
+    /// Состояние, сохраненное прежней версией приложения, читается без сведений об отказах.
+    func testStateWithoutRejectedIndexesDecodes() throws {
+        let old = try JSONDecoder().decode(SyncState.self, from: Data(#"{"lastSyncAt": 1760000000}"#.utf8))
+        XCTAssertEqual(old.lastSyncAt, 1_760_000_000)
+        XCTAssertNil(old.rejectedIndexes)
     }
 
     @MainActor
@@ -237,7 +276,7 @@ final class SyncTests: XCTestCase {
         node.status = "suspended"
         let outcome = try await synchronizer().run(profile: profile, signer: key)
         XCTAssertNil(outcome.certificate)
-        XCTAssertEqual(outcome.suspendedMessage, "Участник приостановлен")
+        XCTAssertEqual(outcome.suspendedMessage, Synchronizer.suspendedMessage)
         XCTAssertEqual(try profiles.load()?.parsedCertificate().serial, cert.serial)
         XCTAssertEqual(try journal.records().first?.status, .synced)
     }

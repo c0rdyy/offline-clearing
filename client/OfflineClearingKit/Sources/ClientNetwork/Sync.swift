@@ -103,6 +103,10 @@ public struct SyncState: Codable, Equatable, Sendable {
     public var lastReport: ClearingReport?
     /// Время следующего клиринга по расписанию.
     public var nextClearingAt: Int64?
+    /// Номера записей журнала, которые узел отклонил. Такие платежи не будут исполнены.
+    ///
+    /// Значения нет в состоянии, сохраненном прежними версиями приложения.
+    public var rejectedIndexes: Set<Int64>?
 
     public var knownClearingRunId: Int64? { lastReport?.runId }
 
@@ -186,6 +190,9 @@ public enum SyncError: Error, Equatable, CustomStringConvertible {
 /// Передает журнал на узел и сохраняет полученные сертификат и отчет.
 public final class Synchronizer {
     public static let batchSize = 500
+    /// Сообщение для участника, которого приостановил оператор.
+    public static let suspendedMessage = "Оператор приостановил ваш доступ: пополнить резерв "
+        + "и продлить оплату без сети нельзя"
 
     private let transport: SyncTransport
     private let journal: Journal
@@ -254,6 +261,10 @@ public final class Synchronizer {
             outcome.receipt = receipt
             outcome.acceptedCount = receipt.entryCount
             current.lastReceipt = response.receipt.raw
+            current.rejectedIndexes = (current.rejectedIndexes ?? []).subtracting(batch.map(\.index))
+                .union(response.rejected.map(\.index))
+            // Узел сообщает об отказе один раз, поэтому сохраняем его до отправки следующего пакета.
+            state.save(current)
             last = response
 
             let total = Int64(try journal.records().count)
@@ -265,8 +276,7 @@ public final class Synchronizer {
         if last.status == "active", let info = last.certificate {
             outcome.certificate = try saveCertificate(info.certificate, profile: profile)
         } else {
-            outcome.suspendedMessage = last.statusMessage
-                ?? "Участник приостановлен, новый сертификат не выдан. Обратитесь к оператору узла"
+            outcome.suspendedMessage = Self.suspendedMessage
         }
         if let report = last.clearingReport, report.runId != current.knownClearingRunId {
             let hashes = Set(report.clearedTxHashes)

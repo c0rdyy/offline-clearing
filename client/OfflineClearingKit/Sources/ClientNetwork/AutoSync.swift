@@ -194,9 +194,9 @@ public final class AutoSync {
             switch Self.classify(error) {
             case .network:
                 let delay = networkFailed()
-                return .networkError(message: "\(error)", retryIn: delay)
+                return .networkError(message: userMessage(for: error), retryIn: delay)
             case .attention:
-                let message = "\(error)"
+                let message = userMessage(for: error)
                 needsAttention(message)
                 return .attention(message: message)
             }
@@ -266,10 +266,10 @@ extension AutoSync.State {
             Self.describe(Date(timeIntervalSince1970: $0), now: now, calendar: calendar)
         }
         if offline {
-            return when.map { "Нет связи с узлом, последняя синхронизация \($0)" }
-                ?? "Нет связи с узлом, синхронизаций еще не было"
+            return when.map { "Нет связи с сервером, последняя синхронизация \($0)" }
+                ?? "Нет связи с сервером, синхронизаций ещё не было"
         }
-        return when.map { "Синхронизировано \($0)" } ?? "Синхронизаций еще не было"
+        return when.map { "Синхронизировано \($0)" } ?? "Синхронизаций ещё не было"
     }
 
     static let months = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля",

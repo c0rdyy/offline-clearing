@@ -16,9 +16,9 @@ import ClearingProtocol
 
 /// Ошибка обмена с узлом.
 public enum NodeClientError: Error, Equatable, CustomStringConvertible {
-    /// Узел отклонил запрос. Сообщение предназначено пользователю.
+    /// Узел отклонил запрос.
     case node(status: Int, code: String, message: String)
-    /// Нет соединения с узлом.
+    /// Нет соединения с узлом. Сообщение предназначено пользователю.
     case transport(String)
     /// Ответ узла не прошел проверку.
     case invalidResponse(String)
@@ -297,7 +297,7 @@ public final class NodeClient {
                 } else if let response = response as? HTTPURLResponse {
                     continuation.resume(returning: (data ?? Data(), response))
                 } else {
-                    continuation.resume(throwing: NodeClientError.transport("Узел не ответил"))
+                    continuation.resume(throwing: NodeClientError.transport("Сервер не ответил"))
                 }
             }.resume()
         }
@@ -305,20 +305,19 @@ public final class NodeClient {
 
     static func describe(_ error: Error) -> String {
         let nsError = error as NSError
-        guard nsError.domain == NSURLErrorDomain else { return "Узел недоступен: \(error.localizedDescription)" }
+        guard nsError.domain == NSURLErrorDomain else { return "Нет связи с сервером" }
         switch nsError.code {
         case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasUnknownRoot,
              NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateNotYetValid,
              NSURLErrorSecureConnectionFailed:
-            return "Устройство не доверяет сертификату HTTPS узла. Установите сертификат ca.crt "
-                + "из deploy/secrets по инструкции в deploy/README.md"
+            return "Устройство не доверяет этому серверу. Возьмите у оператора файл ca.crt и установите его"
         case NSURLErrorTimedOut:
-            return "Узел не ответил вовремя. Проверьте адрес и что устройство в той же сети"
+            return "Сервер не ответил вовремя. Проверьте подключение к сети"
         case NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorNotConnectedToInternet,
              NSURLErrorNetworkConnectionLost:
-            return "Не удалось подключиться к узлу. Проверьте адрес, сеть и что узел запущен"
+            return "Не удалось подключиться к серверу. Проверьте его адрес и подключение к сети"
         default:
-            return "Узел недоступен: \(error.localizedDescription)"
+            return "Нет связи с сервером"
         }
     }
 }

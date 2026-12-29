@@ -39,7 +39,7 @@ public struct QRScanFilter {
                 }
                 if firstRejection == nil { firstRejection = (text, wrongKind(scanned.kind)) }
             } catch {
-                if firstRejection == nil { firstRejection = (text, "Это не код программы взаиморасчетов") }
+                if firstRejection == nil { firstRejection = (text, "Этот QR-код не относится к приложению") }
             }
         }
         guard let rejection = firstRejection, rejection.text != lastRejected else { return .ignored }

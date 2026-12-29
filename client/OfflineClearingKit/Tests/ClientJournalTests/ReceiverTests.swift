@@ -53,7 +53,7 @@ final class ReceiverTests: XCTestCase {
         // Повтор отклоняется и после перезапуска, то есть с новым Receiver.
         XCTAssertThrowsError(try receiver().accept(qr: payment.qr, now: now + 5)) {
             XCTAssertEqual(($0 as? Rejected)?.code, .duplicate)
-            XCTAssertEqual(($0 as? Rejected)?.message, "Этот платеж уже принят")
+            XCTAssertEqual(($0 as? Rejected)?.message, "Этот платёж уже принят")
         }
         XCTAssertEqual(try receiverJournal.records().count, 1)
     }
@@ -77,7 +77,7 @@ final class ReceiverTests: XCTestCase {
         let payment = try pay(1_000)
         // Сертификат выдан другим узлом.
         XCTAssertThrowsError(try receiver(nodeKey: SoftwareSigner().publicKey).accept(qr: payment.qr, now: now)) {
-            XCTAssertEqual(($0 as? Rejected)?.message, "Сертификат плательщика выдан не этим узлом")
+            XCTAssertEqual(($0 as? Rejected)?.message, "Не удалось подтвердить регистрацию плательщика")
         }
         // Платеж адресован другому получателю.
         let other = Receiver(journal: receiverJournal, ownId: UUID(), nodePublicKey: node.publicKey)

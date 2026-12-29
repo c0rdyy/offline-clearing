@@ -33,7 +33,7 @@ public final class Receiver {
         do {
             record = try journal.appendIncoming(code, recordedAt: now)
         } catch JournalError.duplicateTransaction {
-            throw Rejected(8, .duplicate, "Этот платеж уже принят")
+            throw Rejected(8, .duplicate, "Этот платёж уже принят")
         }
         return IncomingPayment(code: code, record: record)
     }

@@ -70,8 +70,8 @@ final class QRScanFilterTests: XCTestCase {
 
     func testRejectsForeignCodes() {
         var filter = QRScanFilter()
-        XCTAssertEqual(filter.check(["https://example.com"]), .rejected("Это не код программы взаиморасчетов"))
-        XCTAssertEqual(filter.check(["AAAA"]), .rejected("Это не код программы взаиморасчетов"))
+        XCTAssertEqual(filter.check(["https://example.com"]), .rejected("Этот QR-код не относится к приложению"))
+        XCTAssertEqual(filter.check(["AAAA"]), .rejected("Этот QR-код не относится к приложению"))
         XCTAssertEqual(filter.check(["AAAA"]), .ignored)
     }
 }

@@ -66,11 +66,11 @@ public enum RegistrationError: Error, Equatable, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .invalidName: return "Имя должно занимать от 1 до 32 байт (около 16 русских букв)"
+        case .invalidName: return "Введите имя, не длиннее 16 русских букв"
         case .invalidAmount: return "Введите сумму резерва больше нуля"
         case .invalidCode: return "Введите код регистрации из 8 символов"
         case .alreadyRegistered: return "Устройство уже зарегистрировано"
-        case let .unsupportedProtocol(version): return "Узел работает по версии протокола \(version), приложение — по версии \(protocolVersion)"
+        case let .unsupportedProtocol(version): return "Версии приложения и сервера не совпадают (\(protocolVersion) и \(version)). Обратитесь к оператору"
         }
     }
 }

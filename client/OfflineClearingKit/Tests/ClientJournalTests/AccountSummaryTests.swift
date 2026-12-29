@@ -40,6 +40,7 @@ final class AccountSummaryTests: XCTestCase {
         XCTAssertEqual(summary.spendCap, 100_000)
         XCTAssertEqual(summary.receivedTotal, 7_000)  // до клиринга входящие не увеличивают остаток
         XCTAssertEqual(summary.unsyncedCount, 3)
+        XCTAssertEqual(summary.paymentsText, "Ждут отправки: 3")
         XCTAssertNil(summary.lastSyncAt)
         XCTAssertEqual(summary.timeLeftText, "осталось 2 дн. 2 ч")
 
@@ -60,6 +61,21 @@ final class AccountSummaryTests: XCTestCase {
         summary = try AccountSummary.make(journal: journalA, certificate: certA, lastSyncAt: now + 300, now: now + 400)
         XCTAssertEqual(summary.unsyncedCount, 1)
         XCTAssertEqual(summary.lastSyncAt, now + 300)
+        XCTAssertEqual(summary.awaitingCount, 1)
+        XCTAssertEqual(summary.paymentsText, "Ждут отправки: 1")
+
+        // «Все платежи зачислены» показывается, только когда исполнены все записи.
+        func text(rejected: Set<Int64> = []) throws -> String {
+            try AccountSummary.make(journal: journalA, certificate: certA, lastSyncAt: nil, rejected: rejected,
+                                    now: now).paymentsText
+        }
+        try journalA.markSynced(upTo: 2)
+        XCTAssertEqual(try text(), "Ждут зачисления: 2")
+        try journalA.markCleared(txHashes: [try p2.transaction.txHash()])
+        XCTAssertEqual(try text(), "Ждут зачисления: 1")
+        XCTAssertEqual(try text(rejected: [2]), "Отклонены: 1")
+        try journalA.markCleared(txHashes: [try fromB.transaction.txHash()])
+        XCTAssertEqual(try text(rejected: [2]), "Все платежи зачислены")
     }
 
     func testExpiredAndEmpty() throws {
@@ -69,6 +85,7 @@ final class AccountSummaryTests: XCTestCase {
         let fresh = try AccountSummary.make(journal: journal, certificate: cert, lastSyncAt: nil, now: now)
         XCTAssertEqual(fresh.available, 30_000)
         XCTAssertEqual(fresh.unsyncedCount, 0)
+        XCTAssertEqual(fresh.paymentsText, "Платежей пока нет")
         XCTAssertTrue(try journal.items().isEmpty)
         let late = try AccountSummary.make(journal: journal, certificate: cert, lastSyncAt: nil,
                                            now: cert.validUntil + 1)

@@ -244,9 +244,9 @@ final class AutoSyncTests: XCTestCase {
         unsynced = true
         fake.results = [.failure(mismatch)]
         let result = await auto.trigger(.newEntry)
-        XCTAssertEqual(result, .attention(message: mismatch.description))
-        XCTAssertEqual(auto.state.attention, mismatch.description)
-        XCTAssertEqual(notified, [mismatch.description])
+        XCTAssertEqual(result, .attention(message: mismatch.userMessage))
+        XCTAssertEqual(auto.state.attention, mismatch.userMessage)
+        XCTAssertEqual(notified, [mismatch.userMessage])
         XCTAssertTrue(retries.isEmpty, "повтор по таймеру не назначается")
 
         clock += 3_600
@@ -361,9 +361,9 @@ final class AutoSyncTests: XCTestCase {
                                                minute: minute))!.timeIntervalSince1970
         }
         var state = AutoSync.State()
-        XCTAssertEqual(state.statusText(now: now, calendar: calendar), "Синхронизаций еще не было")
+        XCTAssertEqual(state.statusText(now: now, calendar: calendar), "Синхронизаций ещё не было")
         state.offline = true
-        XCTAssertEqual(state.statusText(now: now, calendar: calendar), "Нет связи с узлом, синхронизаций еще не было")
+        XCTAssertEqual(state.statusText(now: now, calendar: calendar), "Нет связи с сервером, синхронизаций ещё не было")
         state.offline = false
 
         state.lastSuccessAt = now.timeIntervalSince1970 - 20
@@ -375,13 +375,13 @@ final class AutoSyncTests: XCTestCase {
         state.lastSuccessAt = at(15, 18, 40)
         state.offline = true
         XCTAssertEqual(state.statusText(now: now, calendar: calendar),
-                       "Нет связи с узлом, последняя синхронизация вчера в 18:40")
+                       "Нет связи с сервером, последняя синхронизация вчера в 18:40")
         state.lastSuccessAt = at(9, 8, 7)
         XCTAssertEqual(state.statusText(now: now, calendar: calendar),
-                       "Нет связи с узлом, последняя синхронизация 9 декабря в 8:07")
+                       "Нет связи с сервером, последняя синхронизация 9 декабря в 8:07")
         state.lastSuccessAt = at(30, 23, 59, year: 2025, month: 11)
         XCTAssertEqual(state.statusText(now: now, calendar: calendar),
-                       "Нет связи с узлом, последняя синхронизация 30 ноября 2025 в 23:59")
+                       "Нет связи с сервером, последняя синхронизация 30 ноября 2025 в 23:59")
         state.running = true
         XCTAssertEqual(state.statusText(now: now, calendar: calendar), "Синхронизация…")
     }

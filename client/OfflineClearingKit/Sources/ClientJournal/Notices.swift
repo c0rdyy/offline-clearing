@@ -53,7 +53,7 @@ public enum Notices {
         if payments.count == 1, case let (direction, tx)? = payments.first {
             switch direction {
             case .outgoing:
-                return Notice(kind: .cleared, title: "Платеж \(Money.format(tx.amount)) исполнен",
+                return Notice(kind: .cleared, title: "Платёж \(Money.format(tx.amount)) зачислен",
                               body: "Получатель \(shortCode(tx.payeeId))")
             case .incoming:
                 return Notice(kind: .cleared, title: "Зачислено \(Money.format(tx.amount))",
@@ -62,17 +62,16 @@ public enum Notices {
         }
         let received = payments.filter { $0.0 == .incoming }.reduce(Int64(0)) { $0 + $1.1.amount }
         let paid = payments.filter { $0.0 == .outgoing }.reduce(Int64(0)) { $0 + $1.1.amount }
-        var parts = ["исполнено \(payments.count) \(paymentWord(payments.count))"]
-        if received > 0 { parts.append("зачислено \(Money.format(received))") }
-        if paid > 0 { parts.append("списано \(Money.format(paid))") }
-        let body = parts.joined(separator: ", ")
-        return Notice(kind: .cleared, title: "Клиринг", body: body.prefix(1).uppercased() + body.dropFirst())
+        var parts: [String] = []
+        if received > 0 { parts.append("получено \(Money.format(received))") }
+        if paid > 0 { parts.append("заплачено \(Money.format(paid))") }
+        return Notice(kind: .cleared, title: "Платежи зачислены",
+                      body: "\(payments.count) \(paymentWord(payments.count)): " + parts.joined(separator: ", "))
     }
 
     /// Сообщает, что узел принял журнал, но не выдал сертификат.
-    public static func suspended(message: String?) -> Notice {
-        Notice(kind: .suspended, title: "Участник приостановлен",
-               body: message ?? "Новый сертификат не выдан. Обратитесь к оператору узла")
+    public static func suspended(message: String) -> Notice {
+        Notice(kind: .suspended, title: "Доступ приостановлен", body: message)
     }
 
     /// Сообщает об ошибке синхронизации, которую повтор не исправит.
@@ -89,9 +88,9 @@ public enum Notices {
                                            scheduledFor: Int64?) -> ScheduledNotice? {
         guard validUntil > now, scheduledFor != validUntil else { return nil }
         let lead = min(certificateWarning, max(validUntil - validFrom, 0) / 4)
-        let notice = Notice(kind: .certificateExpiring, title: "Сертификат истекает в течение суток",
-                            body: "Подключитесь к сети: при синхронизации приложение получит новый "
-                                + "сертификат. Без него оплата станет недоступна")
+        let notice = Notice(kind: .certificateExpiring, title: "Оплата без сети скоро остановится",
+                            body: "Осталось не больше суток. Подключитесь к сети и синхронизируйтесь, "
+                                + "чтобы продлить её")
         return ScheduledNotice(notice: notice, fireAt: max(validUntil - lead, now))
     }
 
@@ -99,7 +98,7 @@ public enum Notices {
     static func paymentWord(_ count: Int) -> String {
         let lastTwo = count % 100, last = count % 10
         if (11...14).contains(lastTwo) { return "платежей" }
-        if last == 1 { return "платеж" }
+        if last == 1 { return "платёж" }
         if (2...4).contains(last) { return "платежа" }
         return "платежей"
     }

@@ -78,24 +78,24 @@ public func createPayment(
     txId: UUID = UUID()
 ) throws -> Transaction {
     guard signer.publicKey == cert.publicKey else {
-        throw PaymentError(.wrongKey, "Ключ устройства не совпадает с ключом сертификата")
+        throw PaymentError(.wrongKey, "Ключ устройства не подходит к этой регистрации")
     }
     if let last, last.payerId != cert.participantId {
-        throw PaymentError(.wrongHistory, "Предыдущая транзакция принадлежит другому участнику")
+        throw PaymentError(.wrongHistory, "Прошлый платёж принадлежит другому участнику")
     }
     guard amount > 0 else { throw PaymentError(.invalidAmount, "Сумма должна быть больше нуля") }
     guard now >= cert.validFrom else {
-        throw PaymentError(.certificateNotYetValid, "Срок действия сертификата еще не наступил")
+        throw PaymentError(.certificateNotYetValid, "Срок оплаты без сети ещё не начался. Проверьте время на устройстве")
     }
     guard now <= cert.validUntil else {
-        throw PaymentError(.certificateExpired, "Сертификат истек, выполните синхронизацию")
+        throw PaymentError(.certificateExpired, "Срок оплаты без сети истёк. Синхронизируйтесь, чтобы платить")
     }
 
     let seq: UInt32
     let prevHash: Data
     let cumulative: Int64
     if let last {
-        guard last.seq < UInt32.max else { throw PaymentError(.wrongHistory, "Номера транзакций исчерпаны") }
+        guard last.seq < UInt32.max else { throw PaymentError(.wrongHistory, "Номера платежей закончились") }
         seq = last.seq + 1
         prevHash = try last.txHash()
         let (sum, overflow) = last.cumulative.addingReportingOverflow(amount)

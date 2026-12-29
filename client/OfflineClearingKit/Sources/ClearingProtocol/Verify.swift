@@ -61,7 +61,7 @@ public func verifyIncoming(qr: String, nodePublicKey: Data, ownId: UUID, now: In
     do {
         code = try TransactionCode(qr: qr)
     } catch {
-        throw Rejected(1, .format, "Код платежа поврежден или имеет неизвестный формат")
+        throw Rejected(1, .format, "Код платежа повреждён или не подходит")
     }
     return try verifyIncoming(code: code, nodePublicKey: nodePublicKey, ownId: ownId, now: now, journal: journal)
 }
@@ -73,7 +73,7 @@ public func verifyIncoming(bytes: Data, nodePublicKey: Data, ownId: UUID, now: I
     do {
         code = try TransactionCode(bytes: bytes)
     } catch {
-        throw Rejected(1, .format, "Код платежа поврежден или имеет неизвестный формат")
+        throw Rejected(1, .format, "Код платежа повреждён или не подходит")
     }
     return try verifyIncoming(code: code, nodePublicKey: nodePublicKey, ownId: ownId, now: now, journal: journal)
 }
@@ -92,34 +92,34 @@ public func verifyIncoming(code: TransactionCode, nodePublicKey: Data, ownId: UU
               tx.signature.count == ProtocolCrypto.signatureSize,
               cert.signature.count == ProtocolCrypto.signatureSize else { throw FormatError("версия") }
     } catch {
-        throw Rejected(1, .format, "Код платежа поврежден или имеет неизвестный формат")
+        throw Rejected(1, .format, "Код платежа повреждён или не подходит")
     }
 
     // 2. Подпись узла на сертификате.
     guard cert.signatureValid(nodePublicKey: nodePublicKey) else {
-        throw Rejected(2, .certificateSignature, "Сертификат плательщика выдан не этим узлом")
+        throw Rejected(2, .certificateSignature, "Не удалось подтвердить регистрацию плательщика")
     }
 
     // 3. Сертификат принадлежит плательщику и указан в транзакции.
     guard cert.participantId == tx.payerId, cert.serial == tx.certSerial else {
-        throw Rejected(3, .certificateMismatch, "Сертификат не относится к этому платежу")
+        throw Rejected(3, .certificateMismatch, "Данные плательщика не относятся к этому платежу")
     }
 
     // 4. Сертификат действует и сейчас, и на момент создания платежа, с учетом допуска.
     let low = cert.validFrom - clockSkew, high = cert.validUntil.addingReportingOverflow(clockSkew)
     let upper = high.overflow ? Int64.max : high.partialValue
     for moment in [now, tx.createdAt] {
-        if moment > upper { throw Rejected(4, .certificateExpired, "Сертификат плательщика истек") }
-        if moment < low { throw Rejected(4, .certificateNotYetValid, "Сертификат плательщика еще не действует") }
+        if moment > upper { throw Rejected(4, .certificateExpired, "Срок оплаты без сети у плательщика истёк") }
+        if moment < low { throw Rejected(4, .certificateNotYetValid, "Срок оплаты без сети у плательщика ещё не начался") }
     }
 
     // 5. Подпись плательщика.
     guard ProtocolCrypto.verify(publicKey: cert.publicKey, message: txBody, signature: tx.signature) else {
-        throw Rejected(5, .transactionSignature, "Подпись не сходится")
+        throw Rejected(5, .transactionSignature, "Подпись плательщика не подтвердилась")
     }
 
     // 6. Платеж адресован этому получателю.
-    guard tx.payeeId == ownId else { throw Rejected(6, .wrongPayee, "Платеж адресован другому получателю") }
+    guard tx.payeeId == ownId else { throw Rejected(6, .wrongPayee, "Платёж предназначен другому получателю") }
 
     // 7. Сумма положительна, а накопленная сумма не превышает предел сертификата.
     guard tx.amount > 0, tx.amount <= tx.cumulative else {
@@ -130,16 +130,16 @@ public func verifyIncoming(code: TransactionCode, nodePublicKey: Data, ownId: UU
     }
 
     // 8. Транзакция еще не принималась.
-    guard !journal.txIds.contains(tx.txId) else { throw Rejected(8, .duplicate, "Этот платеж уже принят") }
+    guard !journal.txIds.contains(tx.txId) else { throw Rejected(8, .duplicate, "Этот платёж уже принят") }
 
     // 9. Порядок номеров от этого плательщика.
     if let last = journal.lastByPayer[tx.payerId] {
         guard tx.seq > last.seq else { throw Rejected(9, .sequence, "Нарушен порядок платежей плательщика") }
         guard mayFollow(last, tx) else {
-            throw Rejected(9, .chainMismatch, "Платеж не продолжает предыдущие платежи плательщика")
+            throw Rejected(9, .chainMismatch, "Платёж не сходится с прошлыми платежами плательщика")
         }
     } else if !plausibleStart(tx) {
-        throw Rejected(9, .chainMismatch, "Платеж не продолжает предыдущие платежи плательщика")
+        throw Rejected(9, .chainMismatch, "Платёж не сходится с прошлыми платежами плательщика")
     }
 
     return code

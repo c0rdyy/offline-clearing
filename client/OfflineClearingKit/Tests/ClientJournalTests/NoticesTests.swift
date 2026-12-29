@@ -24,7 +24,7 @@ final class NoticesTests: XCTestCase {
     func testOneOutgoing() throws {
         let notice = try XCTUnwrap(Notices.cleared([record(.outgoing, amount: 15_000, other: shop)]))
         XCTAssertEqual(notice.kind, .cleared)
-        XCTAssertEqual(notice.title, "Платеж 150 ₽ исполнен")
+        XCTAssertEqual(notice.title, "Платёж 150 ₽ зачислен")
         XCTAssertEqual(notice.body, "Получатель BEEF")
     }
 
@@ -39,8 +39,8 @@ final class NoticesTests: XCTestCase {
             record(.incoming, amount: 10_000, other: friend, index: 0),
             record(.incoming, amount: 7_550, other: shop, index: 1),
         ]))
-        XCTAssertEqual(notice.title, "Клиринг")
-        XCTAssertEqual(notice.body, "Исполнено 2 платежа, зачислено 175,50 ₽")
+        XCTAssertEqual(notice.title, "Платежи зачислены")
+        XCTAssertEqual(notice.body, "2 платежа: получено 175,50 ₽")
     }
 
     func testIncomingAndOutgoingTogether() throws {
@@ -49,21 +49,20 @@ final class NoticesTests: XCTestCase {
             record(.incoming, amount: 10_000, other: friend, index: 1),
             record(.incoming, amount: 7_550, other: friend, index: 2),
         ]))
-        XCTAssertEqual(notice.body, "Исполнено 3 платежа, зачислено 175,50 ₽, списано 40 ₽")
+        XCTAssertEqual(notice.body, "3 платежа: получено 175,50 ₽, заплачено 40 ₽")
     }
 
     func testPaymentWord() {
         let words = [1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 101, 111].map { Notices.paymentWord($0) }
-        XCTAssertEqual(words, ["платеж", "платежа", "платежа", "платежей", "платежей", "платежей", "платежей",
-                               "платеж", "платежа", "платежей", "платеж", "платежей"])
+        XCTAssertEqual(words, ["платёж", "платежа", "платежа", "платежей", "платежей", "платежей", "платежей",
+                               "платёж", "платежа", "платежей", "платёж", "платежей"])
     }
 
     func testServiceNoticesReplaceEachOther() {
-        let suspended = Notices.suspended(message: "Участник приостановлен оператором")
-        XCTAssertEqual(suspended.title, "Участник приостановлен")
-        XCTAssertEqual(suspended.body, "Участник приостановлен оператором")
-        XCTAssertEqual(suspended.identifier, Notices.suspended(message: nil).identifier)
-        XCTAssertEqual(Notices.suspended(message: nil).body, "Новый сертификат не выдан. Обратитесь к оператору узла")
+        let suspended = Notices.suspended(message: "Обратитесь к оператору")
+        XCTAssertEqual(suspended.title, "Доступ приостановлен")
+        XCTAssertEqual(suspended.body, "Обратитесь к оператору")
+        XCTAssertEqual(suspended.identifier, Notices.suspended(message: "Другая причина").identifier)
         XCTAssertEqual(Notices.attention(message: "Журнал не совпадает").identifier, "attention")
         // Уведомления об исполнении не заменяют друг друга.
         let cleared = Notice(kind: .cleared, title: "", body: "")
@@ -76,7 +75,7 @@ final class NoticesTests: XCTestCase {
         let week = try XCTUnwrap(Notices.certificateExpiring(validFrom: now, validUntil: now + 7 * 86_400, now: now, scheduledFor: nil))
         XCTAssertEqual(week.fireAt, now + 6 * 86_400)
         XCTAssertEqual(week.notice.kind, .certificateExpiring)
-        XCTAssertEqual(week.notice.title, "Сертификат истекает в течение суток")
+        XCTAssertEqual(week.notice.title, "Оплата без сети скоро остановится")
         // Для этого срока предупреждение уже назначено.
         XCTAssertNil(Notices.certificateExpiring(validFrom: now, validUntil: now + 7 * 86_400, now: now, scheduledFor: now + 7 * 86_400))
         // Осталось меньше суток: предупреждение нужно показать сразу.
