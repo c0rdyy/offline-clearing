@@ -1,0 +1,53 @@
+{# Подтверждение действия над участником: зачисление, новый код, приостановка, возобновление. #}
+{% extends "base.html" %}
+{% set section = "participants" %}
+{% set p = card.participant %}
+{% set titles = {
+  "deposit": "Зачисление",
+  "registration-code": "Новый код",
+  "suspend": "Приостановка оплаты",
+  "resume": "Возобновление оплаты",
+} %}
+{% set buttons = {
+  "deposit": "Подтвердить",
+  "registration-code": "Выдать код",
+  "suspend": "Приостановить",
+  "resume": "Возобновить",
+} %}
+{% block title %}{{ titles[action] }}{% endblock %}
+{% block content %}
+{% if action == "resume" and card.violations %}
+<p class="alert warning">У участника есть нарушения: {{ card.violations|length }}.
+  <a href="/admin/violations#v{{ card.violations[0].id }}">Посмотреть</a></p>
+{% endif %}
+<div class="form-layout">
+  <form method="post" action="/admin/participants/{{ p.id }}/{{ action }}">
+    {{ ui.csrf(csrf_token) }}
+    <div class="field"><span>Участник</span><div class="value">{{ p.name }} <span class="short-code">{{ p.id|short_code }}</span></div></div>
+    {% if action == "deposit" %}
+    <label class="field"><span>Сумма, ₽</span>
+      <input name="amount" inputmode="decimal" value="{{ form_amount or '' }}" required autofocus></label>
+    {% elif action == "suspend" %}
+    <label class="field"><span>Причина</span>
+      <input name="reason" placeholder="Например, утеря устройства" autofocus></label>
+    {% endif %}
+    <div class="actions">
+      <button type="submit" class="button {{ 'danger' if action == 'suspend' else 'primary' }}">{{ buttons[action] }}</button>
+      <a class="button" href="/admin/participants/{{ p.id }}">Отмена</a>
+    </div>
+  </form>
+  {% call ui.note() %}
+  {% if action == "deposit" %}
+  <p>Проверьте участника и сумму. Операция войдёт в журнал аудита.</p>
+  <p>Сейчас свободно {{ card.account.balance|rub }}.</p>
+  {% elif action == "registration-code" %}
+  <p>Предыдущий код станет недействительным. Новый действует 24 часа.</p>
+  {% elif action == "suspend" %}
+  <p>Новый сертификат выдаваться не будет. Синхронизация останется доступной.</p>
+  {% if card.certificates %}<p>Уже выданный сертификат действует до {{ card.certificates[0].valid_until|time }}.</p>{% endif %}
+  {% else %}
+  <p>Участник сможет получить сертификат при следующей синхронизации.</p>
+  {% endif %}
+  {% endcall %}
+</div>
+{% endblock %}

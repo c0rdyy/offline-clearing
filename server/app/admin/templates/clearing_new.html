@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% set section = "clearing" %}
+{% block title %}Запуск клиринга{% endblock %}
+{% block content %}
+<div class="form-layout">
+  <form method="post" action="/admin/clearing">
+    {{ ui.csrf(csrf_token) }}
+    <div class="field"><span>Операций</span><div class="value">{{ pending.tx_count }}</div></div>
+    <div class="field"><span>Сумма операций</span><div class="value">{{ pending.amount|rub }}</div></div>
+    <div class="actions">
+      <button type="submit" class="button primary">Запустить расчёт</button>
+      <a class="button" href="/admin/clearing">Отмена</a>
+    </div>
+  </form>
+  {% call ui.note() %}
+  <p>После запуска узел рассчитает позиции и выполнит взаимозачёт.</p>
+  <p>Платежи, которые участники ещё не передали на узел, войдут в следующий сеанс.</p>
+  {% endcall %}
+</div>
+{% endblock %}

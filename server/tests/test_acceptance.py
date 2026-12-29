@@ -2,7 +2,7 @@
 
 import uuid
 
-from acceptance.node import AccountRow, parse_money
+from acceptance.node import AccountRow
 from acceptance.reconcile import compare, manual_calculation, parse_amount
 
 RUB = 100
@@ -43,7 +43,4 @@ def test_compare_flags_unexpected_changes():
 
 
 def test_parsing():
-    assert parse_money("1 234,56 ₽") == 123456
-    assert parse_money("−250,00 ₽") == -25000
-    assert parse_money("—") == 0
     assert parse_amount("25,5") == 2550 and parse_amount("150") == 15000

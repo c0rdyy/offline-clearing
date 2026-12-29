@@ -113,25 +113,27 @@ def test_clearing_page_schedule_and_sources(app, admin, admin_client, clock, db)
     a, b = registered_device(app, admin_client, "A"), registered_device(app, admin_client, "B")
     at(clock, msk("12:01"), admin_client)
     page = admin_client.get("/admin/clearing").text
-    assert "Расписание: <strong>выключено</strong>" in page and "Следующий запуск" not in page
+    assert "Выключено" in page and "Только вручную" in page
 
     set_schedule(app, "every:5")
     tx = a.pay(b, 1_000, clock.now)
     b.receive(tx, a, clock.now)
     b.sync(admin_client)
     page = admin_client.get("/admin/clearing").text
-    assert "Следующий запуск: <strong>" + msk("12:05").astimezone(MSK).strftime("%d.%m.%Y %H:%M") in page
+    next_run = page.split("Следующий запуск")[1].split("</dd>")[0]
+    assert msk("12:05").astimezone(MSK).strftime("%d.%m.%Y %H:%M:%S") in next_run
 
     at(clock, msk("12:05:10"), admin_client)
     assert Scheduler(app.state.session_factory, MSK).tick().action == "ran"
     with app.state.session_factory() as session:
         clearing.run_clearing(session, admin.id)
     page = admin_client.get("/admin/clearing").text
-    assert "по расписанию, слот " + msk("12:05").astimezone(MSK).strftime("%d.%m.%Y %H:%M") in page
-    assert "вручную" in page
+    slot = page.split("По расписанию")[1].split("</td>")[0]
+    assert msk("12:05").astimezone(MSK).strftime("%d.%m.%Y %H:%M:%S") in slot
+    assert "Вручную" in page
 
     run = db.scalars(select(m.ClearingRun).where(m.ClearingRun.trigger == m.ClearingTrigger.scheduled)).one()
-    assert "по расписанию" in admin_client.get(f"/admin/clearing/{run.id}").text
+    assert "По расписанию" in admin_client.get(f"/admin/clearing/{run.id}").text
 
 
 def test_clearing_page_shows_last_failure(app, admin_client, clock, monkeypatch):

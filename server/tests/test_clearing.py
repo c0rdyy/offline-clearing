@@ -166,12 +166,14 @@ def test_transfers_fewer_than_nonzero_positions():
 def test_clearing_pages(app, admin_client, clock, db):
     three_participants(app, admin_client, clock)
     page = admin_client.get("/admin/clearing")
-    assert "Ожидают исполнения: <strong>4</strong>" in page.text
+    assert "4 операции" in page.text
+    confirm = admin_client.get("/admin/clearing/new").text
+    assert '<div class="value">4</div>' in confirm and 'action="/admin/clearing"' in confirm
     response = admin_client.post("/admin/clearing", data={"csrf_token": page_csrf(admin_client, "/admin/clearing")},
                                  follow_redirects=False)
     assert response.status_code == 303
     run_page = admin_client.get(response.headers["location"])
-    assert "Исполнено транзакций: <strong>4</strong>" in run_page.text
-    assert "−400,00" in run_page.text
+    assert "4 операции" in run_page.text and "Завершён" in run_page.text
+    assert "−400\u00a0₽" in run_page.text
     audit = db.scalars(select(m.AdminAuditLog).where(m.AdminAuditLog.action == "clearing_run")).one()
     assert audit.details["tx_count"] == 4

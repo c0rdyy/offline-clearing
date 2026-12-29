@@ -80,8 +80,8 @@ class Attacks:
 
     def violations_for(self, dev: Device) -> list[str]:
         page = self.admin.violations_page()
-        cards = page.split('<div class="card" id="v')[1:]
-        return [c for c in cards if f"/admin/participants/{dev.participant_id}" in c.split("</h2>")[0]]
+        cards = page.split('<section class="violation"')[1:]
+        return [c for c in cards if f'data-participant="{dev.participant_id}"' in c.split(">")[0]]
 
     # 1 -------------------------------------------------------------------------
     def attack1_same_seq(self):
@@ -156,7 +156,7 @@ class Attacks:
         self.report.check(name, "Синхронизация C и B", "нарушение chain_break по seq 3",
                           f"нарушений у X: {len(cards)}, «разрыв цепочки»: "
                           f"{'да' if cards and 'разрыв цепочки' in cards[0].lower() else 'нет'}",
-                          len(cards) == 1 and "разрыв цепочки" in cards[0].lower() and ", платеж № 3" in cards[0])
+                          len(cards) == 1 and "разрыв цепочки" in cards[0].lower() and 'data-seq="3"' in cards[0])
 
     # 2 -------------------------------------------------------------------------
     def attack2_change_amount_or_payee(self):

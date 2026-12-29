@@ -69,7 +69,7 @@ def run(node_url: str, ca: str | None, password: str, tag: str | None = None) ->
     after = admin.accounts()
     expected = manual_calculation(before, payments)
     ok, table = compare(before, after, expected)
-    transfers = page.split("<h2>Итоговые переводы</h2>")[1].count("<tr>") - 1
+    transfers = page.count('<tr class="transfer">')
     out.append(f"\n**Клиринг:** сеанс № {run_id}, 4 транзакции заменены {transfers} итоговыми переводами.\n")
     out.append(table)
 

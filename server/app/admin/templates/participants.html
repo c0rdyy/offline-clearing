@@ -1,31 +1,30 @@
 {% extends "base.html" %}
+{% set section = "participants" %}
 {% block title %}Участники{% endblock %}
+{% block head_action %}<a class="button primary" href="/admin/participants/new">{{ ui.icon("plus") }}Новый участник</a>{% endblock %}
 {% block content %}
-<h1>Участники</h1>
+<div class="table-wrap">
 <table>
-  <tr><th>Имя</th><th>Код</th><th>Статус</th><th class="num">Свободный остаток</th><th class="num">Резерв</th>
-      <th class="num">Исполнено платежей</th><th class="num">Задолженность</th><th>Сертификат до</th></tr>
+  <thead><tr><th>Участник</th><th>Код</th><th>Свободно</th><th>Резерв</th><th>Статус</th><th></th></tr></thead>
+  <tbody>
   {% for row in rows %}
-  <tr>
-    <td><a href="/admin/participants/{{ row.participant.id }}">{{ row.participant.name }}</a></td>
-    <td class="mono">{{ row.participant.id.hex[:4]|upper }}</td>
-    <td class="status-{{ row.participant.status.value }}">{{ STATUS_LABELS[row.participant.status.value] }}</td>
-    <td class="num">{{ row.account.balance|money }}</td>
-    <td class="num">{{ row.account.reserved|money }}</td>
-    <td class="num">{{ row.account.cleared_paid|money }}</td>
-    <td class="num">{{ row.debt|money if row.debt else "—" }}</td>
-    <td>{{ row.cert_valid_until|dt }}</td>
+  {% set p = row.participant %}
+  {# Атрибуты data-* читают скрипты приемки (server/acceptance): точные суммы в копейках. #}
+  <tr data-href="/admin/participants/{{ p.id }}" data-participant="{{ p.id }}" data-name="{{ p.name }}"
+      data-status="{{ p.status.value }}" data-balance="{{ row.account.balance }}" data-reserved="{{ row.account.reserved }}"
+      data-cleared-paid="{{ row.account.cleared_paid }}" data-debt="{{ row.debt }}">
+    <td><a href="/admin/participants/{{ p.id }}">{{ p.name }}</a></td>
+    <td>{{ p.id|short_code }}</td>
+    <td class="amount">{{ row.account.balance|rub }}</td>
+    <td class="amount">{{ row.account.reserved|rub }}</td>
+    <td>{{ ui.participant_status(p) }}
+      {% if row.debt %}<span class="sub negative">Задолженность {{ row.debt|rub }}</span>{% endif %}</td>
+    <td class="chevron">{{ ui.icon("next") }}</td>
   </tr>
   {% else %}
-  <tr><td colspan="8" class="muted">Участников пока нет</td></tr>
+  <tr><td colspan="6" class="empty">Участников пока нет</td></tr>
   {% endfor %}
+  </tbody>
 </table>
-
-<h2>Новый участник</h2>
-<form method="post" action="/admin/participants" class="card narrow">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <label>Имя (показывается в QR-коде получателя) <input name="name" maxlength="32" value="{{ form_name or '' }}" required></label>
-  <label>Начальное зачисление, ₽ <input name="initial_deposit" inputmode="decimal" value="{{ form_deposit or '0' }}"></label>
-  <button type="submit">Создать и выдать код регистрации</button>
-</form>
+</div>
 {% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% set section = "participants" %}
+{% block title %}Новый участник{% endblock %}
+{% block content %}
+<div class="form-layout">
+  <form method="post" action="/admin/participants">
+    {{ ui.csrf(csrf_token) }}
+    <label class="field"><span>Имя</span>
+      <input name="name" maxlength="32" value="{{ form_name or '' }}" required autofocus></label>
+    <label class="field"><span>Начальный остаток, ₽</span>
+      <input name="initial_deposit" inputmode="decimal" value="{{ form_deposit or '0' }}"></label>
+    <div class="actions">
+      <button type="submit" class="button primary">Создать участника</button>
+      <a class="button" href="/admin/participants">Отмена</a>
+    </div>
+  </form>
+  {% call ui.note() %}
+  <p>После создания выдайте участнику код. Он действует 24 часа.</p>
+  <p>Имя увидит плательщик, когда отсканирует QR-код получателя.</p>
+  {% endcall %}
+</div>
+{% endblock %}

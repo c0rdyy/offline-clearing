@@ -23,7 +23,7 @@ def test_suspend_and_resume(app, admin_client, clock, db):
     participant = db.get(m.Participant, a.participant_id)
     assert participant.status == m.ParticipantStatus.suspended
     assert participant.status_reason == "Утеря устройства"
-    assert "приостановлен" in admin_client.get(url).text
+    assert "Приостановлен" in admin_client.get(url).text
 
     body = a.sync(admin_client).json()
     assert body["status"] == "suspended" and body["certificate"] is None
